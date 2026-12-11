@@ -36,6 +36,20 @@ CREATE TABLE IF NOT EXISTS ledger (
     timestamp      TEXT NOT NULL,
     content_hash   TEXT
 );
+CREATE TABLE IF NOT EXISTS review_queue (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    invoice_number TEXT,
+    vendor         TEXT,
+    total          REAL,
+    currency       TEXT,
+    source_file    TEXT,
+    reasons        TEXT,
+    status         TEXT NOT NULL DEFAULT 'open',   -- open | approved | rejected
+    resolution     TEXT,
+    created        TEXT NOT NULL,
+    resolved       TEXT,
+    invoice_json   TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_ledger_vendor_number ON ledger(vendor, invoice_number);
 CREATE INDEX IF NOT EXISTS idx_ledger_hash ON ledger(content_hash);
 """
@@ -134,6 +148,37 @@ class Database:
         )
         self.conn.commit()
         return int(cur.lastrowid)
+
+    def update_ledger_status(self, row_id: int, status: str, decision: str, reasons: str) -> None:
+        self.conn.execute("UPDATE ledger SET status = ?, decision = ?, reasons = ? WHERE id = ?",
+                          (status, decision, reasons, row_id))
+        self.conn.commit()
+
+    # ---- review queue ---------------------------------------------------
+    def enqueue_review(self, *, invoice_number, vendor, total, currency, source_file, reasons,
+                       invoice_json) -> int:
+        cur = self.conn.execute(
+            "INSERT INTO review_queue(invoice_number, vendor, total, currency, source_file, reasons, "
+            "created, invoice_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (invoice_number, vendor, total, currency, source_file, reasons,
+             datetime.now(timezone.utc).isoformat(timespec="seconds"), invoice_json),
+        )
+        self.conn.commit()
+        return int(cur.lastrowid)
+
+    def review_items(self, status: str | None = "open") -> list[dict]:
+        if status:
+            rows = self.conn.execute("SELECT * FROM review_queue WHERE status = ? ORDER BY id", (status,))
+        else:
+            rows = self.conn.execute("SELECT * FROM review_queue ORDER BY id")
+        return [dict(r) for r in rows]
+
+    def resolve_review(self, review_id: int, status: str, resolution: str) -> None:
+        self.conn.execute(
+            "UPDATE review_queue SET status = ?, resolution = ?, resolved = ? WHERE id = ?",
+            (status, resolution, datetime.now(timezone.utc).isoformat(timespec="seconds"), review_id),
+        )
+        self.conn.commit()
 
     def ledger_rows(self, status: str | None = None) -> list[dict]:
         if status:

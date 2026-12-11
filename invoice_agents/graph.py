@@ -1,0 +1,169 @@
+"""LangGraph orchestration: a supervisor routes shared typed state between agents.
+
+    ingest ─┬─(retry ≤2)─> ingest
+            ├─(bad input)──────────────────────────────> reject
+            ├─(unreadable / bad model output)──────────> human_review
+            └─> validate ─> approve ─┬─> critic ─┬─(agree)────> pay | reject | human_review
+                                     │           ├─(object, <2 rounds)─> approve (revise)
+                                     │           └─(still disagree)───> human_review
+                                     └─(reject <$10K, no critic needed)─> reject
+
+Every agent returns to the supervisor; the supervisor is plain code, so
+routing decisions are deterministic and logged.
+"""
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, field
+from functools import partial
+from pathlib import Path
+
+from langgraph.graph import END, START, StateGraph
+
+from .agents.approval import approve
+from .agents.base import Ctx, GraphState
+from .agents.critic import critique
+from .agents.ingestion import ingest
+from .agents.payment import human_review, pay, reject
+from .agents.validation import validate
+from .config import MAX_CRITIC_ROUNDS, get_settings
+from .db import Database
+from .llm import LLM, get_llm
+from .logging_utils import RunLogger
+from .models import Finding, Invoice
+
+TERMINAL = {"approve": "pay", "reject": "reject", "human_review": "human_review"}
+
+
+def supervisor(state: GraphState, ctx: Ctx) -> dict:
+    """Decide which agent acts next, from the shared state alone."""
+    nxt, why, update = _route(state)
+    update = {**update, "next": nxt, "mode": ctx.mode()}
+    update["trace"] = [ctx.log("supervisor", "route", next=nxt, why=why)]
+    return update
+
+
+def _route(s: GraphState) -> tuple[str, str, dict]:
+    if s.get("done"):
+        return END, "outcome recorded", {}
+    if s.get("final_decision"):
+        node = TERMINAL[s["final_decision"]]
+        return node, f"final decision {s['final_decision']}", {}
+
+    status = s.get("ingest_status")
+    if status is None:
+        return "ingest", "new document", {}
+    if status == "retry":
+        return "ingest", f"self-correction retry: {s.get('ingest_feedback')}", {}
+    if status == "input_rejected":
+        reasons = [f"input guardrail: {s.get('ingest_error')}"]
+        return "reject", reasons[0], {"final_decision": "reject", "final_reasons": reasons}
+    if status == "escalate":
+        reasons = [f"ingestion could not produce a trustworthy record: {s.get('ingest_error')}"]
+        return "human_review", reasons[0], {"final_decision": "human_review", "final_reasons": reasons}
+
+    if s.get("findings") is None:
+        return "validate", "invoice extracted", {}
+    if s.get("draft") is None:
+        return "approve", "validation complete", {}
+    if s.get("awaiting_critic"):
+        return "critic", "draft needs critic review", {}
+
+    rounds = s.get("critic_rounds") or []
+    draft = s["draft"]
+    if rounds and not rounds[-1]["agree"]:
+        if len(rounds) < MAX_CRITIC_ROUNDS:
+            return "approve", f"critic objected (round {len(rounds)}); approver revises", {}
+        reasons = draft["reasons"] + [f"approver and critic still disagree after {len(rounds)} rounds: "
+                                      + "; ".join(rounds[-1]["objections"])]
+        return "human_review", "unresolved disagreement", {"final_decision": "human_review",
+                                                            "final_reasons": reasons}
+    decision = draft["decision"]
+    reasons = list(draft["reasons"])
+    for r in rounds:
+        reasons += [f"critic: {o}" for o in r["objections"]]
+    if decision != draft["rule_decision"] and not any(r["objections"] for r in rounds):
+        reasons.append(f"approver tightened {draft['rule_decision']} to {decision}")
+    return TERMINAL[decision], f"decision {decision}", {"final_decision": decision, "final_reasons": reasons}
+
+
+def build_graph(ctx: Ctx):
+    g = StateGraph(GraphState)
+    g.add_node("supervisor", partial(supervisor, ctx=ctx))
+    for name, fn in [("ingest", ingest), ("validate", validate), ("approve", approve), ("critic", critique),
+                     ("pay", pay), ("reject", reject), ("human_review", human_review)]:
+        g.add_node(name, partial(fn, ctx=ctx))
+        g.add_edge(name, "supervisor")
+    g.add_edge(START, "supervisor")
+    g.add_conditional_edges("supervisor", lambda s: s["next"],
+                            ["ingest", "validate", "approve", "critic", "pay", "reject", "human_review", END])
+    return g.compile()
+
+
+# --- public entry point ------------------------------------------------------------
+@dataclass
+class ProcessResult:
+    file: str
+    status: str                      # paid | rejected | needs_review
+    decision: str                    # approve | reject | human_review
+    reasons: list[str]
+    mode: str
+    invoice: Invoice | None = None
+    findings: list[Finding] = field(default_factory=list)
+    validation_summary: str = ""
+    draft: dict | None = None
+    critic_rounds: list[dict] = field(default_factory=list)
+    payment: dict | None = None
+    ingest_attempts: int = 0
+    trace: list[dict] = field(default_factory=list)
+    run_id: str = ""
+
+    @property
+    def outcome(self) -> str:
+        """Short label used by evals: pay | reject | human_review."""
+        return {"paid": "pay", "rejected": "reject", "needs_review": "human_review"}[self.status]
+
+
+def process_invoice(path: str | Path, db: Database | None = None, llm: LLM | None | str = "auto",
+                    log_dir: Path | None | str = "default", echo=None) -> ProcessResult:
+    """Run one invoice through the multi-agent graph.
+
+    db:  a Database (shared ledger) or None for an isolated in-memory one.
+    llm: "auto" (Grok if XAI_API_KEY + XAI_MODEL are set), None (offline), or an LLM object.
+    """
+    settings = get_settings()
+    if llm == "auto":
+        llm = get_llm(settings)
+    if log_dir == "default":
+        log_dir = settings.log_dir
+    own_db = db is None
+    db = db or Database.fresh()
+    run_id = uuid.uuid4().hex[:8]
+    logger = RunLogger(Path(log_dir) if log_dir else None, run_id, secrets=(settings.api_key or "",), echo=echo)
+    ctx = Ctx(db=db, logger=logger, llm=llm)
+    ctx.log("supervisor", "start", file=Path(path).name, mode=ctx.mode(),
+            model=settings.model if llm is not None and settings.online else None)
+
+    graph = build_graph(ctx)
+    final: GraphState = graph.invoke({"file_path": str(path), "trace": []}, {"recursion_limit": 60})
+
+    result = ProcessResult(
+        file=Path(path).name,
+        status=final["status"],
+        decision=final["final_decision"],
+        reasons=final.get("final_reasons") or [],
+        mode=ctx.mode(),
+        invoice=final.get("invoice"),
+        findings=final.get("findings") or [],
+        validation_summary=final.get("validation_summary", ""),
+        draft=final.get("draft"),
+        critic_rounds=final.get("critic_rounds") or [],
+        payment=final.get("payment"),
+        ingest_attempts=final.get("ingest_attempts", 0),
+        trace=final.get("trace") or [],
+        run_id=run_id,
+    )
+    ctx.log("supervisor", "finish", status=result.status, decision=result.decision, mode=result.mode)
+    if own_db:
+        db.close()
+    return result
