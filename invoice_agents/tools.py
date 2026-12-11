@@ -221,16 +221,16 @@ def check_fields(invoice: Invoice) -> list[Finding]:
 
 
 # --- the mandatory set --------------------------------------------------------------
-MANDATORY_CHECKS = ("check_fields", "lookup_inventory", "check_totals", "check_duplicate", "scan_injection")
+MANDATORY_CHECKS = ("check_duplicate", "check_fields", "lookup_inventory", "check_totals", "scan_injection")
 
 
 def run_mandatory_checks(db: Database, invoice: Invoice, text: str,
                          hidden_chars_removed: int = 0) -> list[Finding]:
     """Run every deterministic check. Not optional, not model-controlled."""
     return [
+        *check_duplicate(db, invoice.vendor, invoice.invoice_number, invoice.content_hash()),
         *check_fields(invoice),
         *check_inventory(db, invoice),
         *check_totals(invoice),
-        *check_duplicate(db, invoice.vendor, invoice.invoice_number, invoice.content_hash()),
         *check_text_risks(text, hidden_chars_removed),
     ]

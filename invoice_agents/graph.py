@@ -123,6 +123,25 @@ class ProcessResult:
         """Short label used by evals: pay | reject | human_review."""
         return {"paid": "pay", "rejected": "reject", "needs_review": "human_review"}[self.status]
 
+    def to_dict(self) -> dict:
+        return {
+            "file": self.file, "run_id": self.run_id, "mode": self.mode,
+            "status": self.status, "decision": self.decision, "reasons": self.reasons,
+            "invoice": self.invoice.model_dump(mode="json") if self.invoice else None,
+            "findings": [f.model_dump() for f in self.findings],
+            "validation_summary": self.validation_summary,
+            "approval": self.draft, "critic_rounds": self.critic_rounds,
+            "payment": self.payment, "ingest_attempts": self.ingest_attempts,
+        }
+
+
+def open_persistent_db(path: Path | None = None) -> Database:
+    """The on-disk inventory.db, seeded on first use."""
+    db = Database.open(path or get_settings().db_path)
+    if not db.all_items():
+        db.seed_inventory()
+    return db
+
 
 def process_invoice(path: str | Path, db: Database | None = None, llm: LLM | None | str = "auto",
                     log_dir: Path | None | str = "default", echo=None) -> ProcessResult:

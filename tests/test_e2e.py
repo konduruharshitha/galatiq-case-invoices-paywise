@@ -1,4 +1,6 @@
 """Layer 3: every sample lands on the expected decision through the full graph."""
+import json
+
 import pytest
 
 from invoice_agents.db import Database
@@ -6,28 +8,7 @@ from invoice_agents.graph import process_invoice
 from tests.conftest import INVOICE_DIR
 from tests.fakes import OracleLLM
 
-EXPECTED = {
-    "invoice_1001.txt": "pay",
-    "invoice_1002.txt": "reject",
-    "invoice_1003.txt": "reject",
-    "invoice_1004.json": "pay",
-    "invoice_1004_revised.json": "human_review",
-    "invoice_1005.json": "reject",
-    "invoice_1006.csv": "pay",
-    "invoice_1007.csv": "reject",
-    "invoice_1008.txt": "reject",
-    "invoice_1009.json": "reject",
-    "invoice_1010.txt": "pay",
-    "invoice_1011.pdf": "pay",
-    "invoice_1011.txt": "pay",
-    "invoice_1012.pdf": "human_review",
-    "invoice_1012.txt": "human_review",
-    "invoice_1013.json": "reject",
-    "invoice_1013.pdf": "reject",
-    "invoice_1014.xml": "human_review",
-    "invoice_1015.csv": "pay",
-    "invoice_1016.json": "reject",
-}
+EXPECTED = json.loads((INVOICE_DIR.parent / "expected_outcomes.json").read_text())
 
 
 def run(name, **kw):
