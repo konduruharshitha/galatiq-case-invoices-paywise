@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from ..config import HIGH_VALUE_THRESHOLD
 from ..llm import LLMOutputError, LLMUnavailable, ask_json
 from ..models import Finding, Invoice
-from .base import Ctx, GraphState, clamp_model_decision, finding_lines
+from .base import Ctx, GraphState, clamp_model_decision, finding_lines, invoice_facts
 
 AGENT = "approval"
 
@@ -67,8 +67,7 @@ def offline_reasoning(decision: str, reasons: list[str], invoice: Invoice) -> st
 def _payload(state: GraphState, rule: str, reasons: list[str]) -> str:
     inv = state["invoice"]
     return json.dumps({
-        "invoice": {"number": inv.invoice_number, "vendor": inv.vendor, "total": inv.total,
-                    "currency": inv.currency, "due_date": str(inv.due_date) if inv.due_date else None},
+        "invoice": invoice_facts(inv),
         "validation_summary": state.get("validation_summary"),
         "findings": finding_lines(state["findings"]),
         "policy_decision": rule, "policy_reasons": reasons,

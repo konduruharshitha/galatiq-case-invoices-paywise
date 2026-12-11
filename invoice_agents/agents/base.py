@@ -84,6 +84,25 @@ class Ctx:
         return self.logger.log(agent, event, **data)
 
 
+def invoice_facts(inv: Invoice) -> dict:
+    """The verified, normalized invoice record given to the Approver and Critic.
+
+    Free-text vendor notes are left out on purpose: risky phrases in them are
+    already summarized as findings, and omitting them shrinks the injection surface.
+    """
+    return {
+        "invoice_number": inv.invoice_number, "vendor": inv.vendor,
+        "invoice_date": str(inv.invoice_date) if inv.invoice_date else None,
+        "due_date": str(inv.due_date) if inv.due_date else None,
+        "currency": inv.currency or "not stated (policy: treated as USD)",
+        "payment_terms": inv.payment_terms, "revision": inv.revision,
+        "line_items": [{"item": li.item, "quantity": li.quantity, "unit_price": li.unit_price,
+                        "amount": li.amount, "note": li.note} for li in inv.line_items],
+        "subtotal": inv.subtotal, "tax": inv.tax, "shipping": inv.shipping, "total": inv.total,
+        "source_format": (inv.source_file or "").rsplit(".", 1)[-1],
+    }
+
+
 def finding_lines(findings: list[Finding], *, severities=("hard_fail", "warning", "info")) -> list[str]:
     return [f"[{f.severity}{' | human' if f.requires_human else ''}] {f.code}: {f.message}"
             for f in findings if f.severity in severities]

@@ -1,4 +1,4 @@
-"""Acme Corp invoice processing: command-line entry point.
+"""Paywise: command-line entry point for the Acme Corp invoice agents.
 
     python main.py --invoice_path=data/invoices/invoice_1001.txt
     python main.py --all                    # every sample, isolated ledger per invoice
@@ -127,7 +127,7 @@ def run_all(shared: bool, llm, echo, as_json: bool) -> int:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Multi-agent invoice processing for Acme Corp.")
+    ap = argparse.ArgumentParser(description="Paywise: multi-agent invoice processing for Acme Corp.")
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--invoice_path", help="Path to one invoice (txt, json, csv, xml, pdf)")
     src.add_argument("--all", action="store_true", help="Process every file in data/invoices")
@@ -145,6 +145,7 @@ def main(argv=None) -> int:
     if not args.json:
         mode = "offline (forced)" if args.offline else (
             f"online · model {settings.model}" if settings.online else "offline (no XAI_API_KEY / XAI_MODEL)")
+        print(c("Paywise · invoice agents for Acme Corp", "bold"))
         print(c(f"Mode: {mode} · logs: {settings.log_dir.relative_to(Path.cwd()) if settings.log_dir.is_relative_to(Path.cwd()) else settings.log_dir}", "dim"))
     echo = echo_event if args.verbose and not args.json else None
 

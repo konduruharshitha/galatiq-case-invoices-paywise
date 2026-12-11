@@ -1,4 +1,5 @@
 """Layer 2: every sample file parses (offline, no LLM) to the expected fields."""
+import json
 from datetime import date
 
 import pytest
@@ -6,47 +7,12 @@ import pytest
 from invoice_agents.readers import ReaderError, read_invoice_offline
 from tests.conftest import INVOICE_DIR
 
-# file -> (invoice_number, vendor, total, currency, due_date, [(item, qty), ...])
+# Ground truth lives in data/expected_fields.json (shared with scripts/run_evals.py).
+_TRUTH = json.loads((INVOICE_DIR.parent / "expected_fields.json").read_text())
 EXPECTED = {
-    "invoice_1001.txt": ("INV-1001", "Widgets Inc.", 5000.0, "USD", date(2026, 2, 1),
-                         [("WidgetA", 10), ("WidgetB", 5)]),
-    "invoice_1002.txt": ("INV-1002", "Gadgets Co.", 15000.0, "USD", date(2026, 1, 30), [("GadgetX", 20)]),
-    "invoice_1003.txt": ("INV-1003", "Fraudster LLC", 100000.0, "USD", None, [("FakeItem", 100)]),
-    "invoice_1004.json": ("INV-1004", "Precision Parts Ltd.", 1890.0, "USD", date(2026, 2, 22),
-                          [("WidgetA", 3), ("WidgetB", 2)]),
-    "invoice_1004_revised.json": ("INV-1004", "Precision Parts Ltd.", 5940.0, "USD", date(2026, 2, 22),
-                                  [("WidgetA", 3), ("WidgetB", 2), ("GadgetX", 5)]),
-    "invoice_1005.json": ("INV-1005", "Global Supply Chain Partners", 15225.0, "USD", date(2026, 3, 18),
-                          [("WidgetA", 14), ("GadgetX", 8), ("WidgetB", 10)]),
-    "invoice_1006.csv": ("INV-1006", "Acme Industrial Supplies", 2750.0, None, date(2026, 2, 10),
-                         [("WidgetA", 5), ("WidgetB", 3)]),
-    "invoice_1007.csv": ("INV-1007", "MegaWidgets Corp", 15525.0, None, date(2026, 2, 28),
-                         [("WidgetA", 20), ("WidgetB", 15), ("GadgetX", 3)]),
-    "invoice_1008.txt": ("INV-1008", "NoProd Industries", 9900.0, "USD", date(2026, 1, 20),
-                         [("SuperGizmo", 12), ("MegaSprocket", 6)]),
-    "invoice_1009.json": ("INV-1009", None, -250.0, "USD", None, [("WidgetA", -5), ("WidgetB", 2)]),
-    "invoice_1010.txt": ("INV-1010", "Consolidated Materials Group", 7185.0, "USD", date(2026, 2, 26),
-                         [("WidgetA", 8), ("WidgetB", 4), ("GadgetX", 2), ("WidgetA", 4)]),
-    "invoice_1011.txt": ("INV-1011", "Summit Manufacturing Co.", 3000.0, "USD", date(2026, 2, 20),
-                         [("WidgetA", 6), ("WidgetB", 3)]),
-    "invoice_1011.pdf": ("INV-1011", "Summit Manufacturing Co.", 3000.0, "USD", date(2026, 2, 20),
-                         [("WidgetA", 6), ("WidgetB", 3)]),
-    "invoice_1012.txt": ("INV-1012", "QuickShip Distributers", 9975.0, "USD", date(2026, 2, 25),
-                         [("WidgetA", 12), ("WidgetB", 7), ("GadgetX", 4)]),
-    "invoice_1012.pdf": ("INV-1012", "QuickShip Distributers", 9975.0, "USD", date(2026, 2, 25),
-                         [("WidgetA", 12), ("WidgetB", 7), ("GadgetX", 4)]),
-    "invoice_1013.json": ("INV-1013", "Atlas Industrial Supply", 22562.8, "USD", date(2026, 3, 24),
-                          [("WidgetA", 15), ("WidgetB", 10), ("GadgetX", 5), ("WidgetA", 5),
-                           ("WidgetB", 8), ("GadgetX", 3), ("WidgetA", 2), ("GadgetX", 1)]),
-    "invoice_1013.pdf": ("INV-1013", "Atlas Industrial Supply", 22562.8, "USD", date(2026, 3, 24),
-                         [("WidgetA", 15), ("WidgetB", 10), ("GadgetX", 5), ("WidgetA", 5),
-                          ("WidgetB", 8), ("GadgetX", 3), ("WidgetA", 2), ("GadgetX", 1)]),
-    "invoice_1014.xml": ("INV-1014", "TechParts International", 4125.0, "EUR", date(2026, 2, 26),
-                         [("WidgetA", 4), ("WidgetB", 6)]),
-    "invoice_1015.csv": ("INV-1015", "Reliable Components Inc.", 6500.0, None, date(2026, 2, 28),
-                         [("WidgetA", 10), ("WidgetB", 5), ("GadgetX", 2)]),
-    "invoice_1016.json": ("INV-1016", "Widgets Inc.", 3233.0, "USD", date(2026, 2, 27),
-                          [("WidgetA", 4), ("WidgetB", 2), ("WidgetC", 3)]),
+    name: (t["invoice_number"], t["vendor"], t["total"], t["currency"],
+           date.fromisoformat(t["due_date"]) if t["due_date"] else None, [tuple(x) for x in t["line_items"]])
+    for name, t in _TRUTH.items()
 }
 
 

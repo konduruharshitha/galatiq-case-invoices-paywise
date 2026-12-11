@@ -1,4 +1,4 @@
-"""Acme Corp invoice processing: Streamlit UI.
+"""Paywise: Streamlit UI for the Acme Corp invoice agents.
 
     streamlit run app.py
 """
@@ -30,7 +30,7 @@ OUTCOME = {
 }
 SEVERITY_ICON = {"hard_fail": "⛔", "warning": "⚠️", "info": "ℹ️"}
 
-st.set_page_config(page_title="Acme AP · Invoice Agents", page_icon="🧾", layout="wide")
+st.set_page_config(page_title="Paywise · Invoice Agents", page_icon="🧾", layout="wide")
 settings = get_settings()
 
 
@@ -61,14 +61,14 @@ def pipeline_strip(r: ProcessResult) -> None:
     warn = sum(f.severity == "warning" for f in r.findings)
     agreed = r.critic_rounds[-1]["agree"] if r.critic_rounds else None
     steps = [
-        ("1 · Ingestion", r.invoice.extraction_method if r.invoice else "failed",
+        ("1 · Reader", r.invoice.extraction_method if r.invoice else "failed",
          f"{r.ingest_attempts} attempt(s)"),
-        ("2 · Validation", f"{hard} fail · {warn} warn" if r.invoice else "—", f"{len(r.findings)} findings"),
-        ("3 · Approval", r.draft["decision"] if r.draft else "—",
+        ("2 · Auditor", f"{hard} fail · {warn} warn" if r.invoice else "—", f"{len(r.findings)} findings"),
+        ("3 · Approver", r.draft["decision"] if r.draft else "—",
          f"policy: {r.draft['rule_decision']}" if r.draft else ""),
         ("Critic", f"{len(r.critic_rounds)} round(s)" if r.critic_rounds else "skipped",
          "" if agreed is None else ("agreed" if agreed else "disagreed")),
-        ("4 · Outcome", OUTCOME[r.status][0], f"mode: {r.mode}"),
+        ("4 · Cashier", OUTCOME[r.status][0], f"mode: {r.mode}"),
     ]
     for col, (title, value, sub) in zip(st.columns(5), steps):
         with col.container(border=True):
@@ -117,10 +117,10 @@ def show_findings(r: ProcessResult) -> None:
 
 
 def show_agents(r: ProcessResult) -> None:
-    st.markdown("**Validation agent**")
+    st.markdown("**Auditor** (validation)")
     st.write(r.validation_summary or "—")
     if r.draft:
-        st.markdown(f"**Approval agent** · source: `{r.draft['source']}` · policy decision "
+        st.markdown(f"**Approver** · source: `{r.draft['source']}` · policy decision "
                     f"`{r.draft['rule_decision']}` → draft `{r.draft['decision']}`")
         st.write(r.draft["reasoning"])
     for cr in r.critic_rounds:
@@ -150,7 +150,7 @@ def show_result(r: ProcessResult, printed: str) -> None:
     pipeline_strip(r)
     if printed:
         st.code(printed, language=None)
-    t1, t2, t3, t4 = st.tabs(["Extracted fields", "Validation findings", "Approver & critic", "Agent trace"])
+    t1, t2, t3, t4 = st.tabs(["Reader: extracted fields", "Auditor: findings", "Approver & Critic", "Agent trace"])
     with t1:
         show_invoice(r)
     with t2:
@@ -162,7 +162,8 @@ def show_result(r: ProcessResult, printed: str) -> None:
 
 
 # --- sidebar ------------------------------------------------------------------------------
-st.sidebar.title("🧾 Acme AP Agents")
+st.sidebar.title("🧾 Paywise")
+st.sidebar.caption("Invoice agents for Acme Corp")
 page = st.sidebar.radio("Page", ["Process invoice", "Batch run", "Review queue", "Ledger & inventory"],
                         label_visibility="collapsed")
 st.sidebar.divider()
@@ -181,7 +182,7 @@ if open_reviews:
 # --- pages --------------------------------------------------------------------------------
 if page == "Process invoice":
     st.title("Process an invoice")
-    st.caption("Ingestion → Validation → Approval ⇄ Critic → Payment, orchestrated by a LangGraph supervisor.")
+    st.caption("Reader → Auditor → Approver ⇄ Critic → Cashier, coordinated by a supervisor.")
     c1, c2 = st.columns([2, 1])
     with c1:
         source = st.radio("Source", ["Sample invoice", "Upload"], horizontal=True)
@@ -202,7 +203,7 @@ if page == "Process invoice":
                           help="Persistent: duplicates across runs are caught and review items land in the "
                                "queue. Isolated: every run starts with an empty ledger.")
     if st.button("Run agents", type="primary", disabled=path is None):
-        with st.spinner("Agents working…"):
+        with st.spinner("Reader, Auditor, Approver, Critic and Cashier at work…"):
             run_db = db if ledger.startswith("Persistent") else None
             st.session_state["last"] = run(path, run_db, use_llm)
     if "last" in st.session_state:

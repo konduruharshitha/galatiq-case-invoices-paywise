@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from ..config import HIGH_VALUE_THRESHOLD
 from ..llm import LLMOutputError, LLMUnavailable, ask_json
 from ..models import Finding, Invoice
-from .base import Ctx, GraphState, clamp_model_decision, finding_lines, stricter
+from .base import Ctx, GraphState, clamp_model_decision, finding_lines, invoice_facts, stricter
 
 AGENT = "critic"
 
@@ -68,8 +68,7 @@ def critique(state: GraphState, ctx: Ctx) -> dict:
     if ctx.online:
         try:
             user = json.dumps({
-                "invoice": {"number": inv.invoice_number, "vendor": inv.vendor, "total": inv.total,
-                            "currency": inv.currency},
+                "invoice": invoice_facts(inv),
                 "findings": finding_lines(state["findings"]),
                 "draft_decision": draft["decision"], "draft_reasoning": draft["reasoning"],
                 "round": n,

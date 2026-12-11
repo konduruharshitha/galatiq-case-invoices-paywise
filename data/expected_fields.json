@@ -1,0 +1,418 @@
+{
+  "invoice_1001.txt": {
+    "invoice_number": "INV-1001",
+    "vendor": "Widgets Inc.",
+    "total": 5000.0,
+    "currency": "USD",
+    "due_date": "2026-02-01",
+    "line_items": [
+      [
+        "WidgetA",
+        10
+      ],
+      [
+        "WidgetB",
+        5
+      ]
+    ]
+  },
+  "invoice_1002.txt": {
+    "invoice_number": "INV-1002",
+    "vendor": "Gadgets Co.",
+    "total": 15000.0,
+    "currency": "USD",
+    "due_date": "2026-01-30",
+    "line_items": [
+      [
+        "GadgetX",
+        20
+      ]
+    ]
+  },
+  "invoice_1003.txt": {
+    "invoice_number": "INV-1003",
+    "vendor": "Fraudster LLC",
+    "total": 100000.0,
+    "currency": "USD",
+    "due_date": null,
+    "line_items": [
+      [
+        "FakeItem",
+        100
+      ]
+    ]
+  },
+  "invoice_1004.json": {
+    "invoice_number": "INV-1004",
+    "vendor": "Precision Parts Ltd.",
+    "total": 1890.0,
+    "currency": "USD",
+    "due_date": "2026-02-22",
+    "line_items": [
+      [
+        "WidgetA",
+        3
+      ],
+      [
+        "WidgetB",
+        2
+      ]
+    ]
+  },
+  "invoice_1004_revised.json": {
+    "invoice_number": "INV-1004",
+    "vendor": "Precision Parts Ltd.",
+    "total": 5940.0,
+    "currency": "USD",
+    "due_date": "2026-02-22",
+    "line_items": [
+      [
+        "WidgetA",
+        3
+      ],
+      [
+        "WidgetB",
+        2
+      ],
+      [
+        "GadgetX",
+        5
+      ]
+    ]
+  },
+  "invoice_1005.json": {
+    "invoice_number": "INV-1005",
+    "vendor": "Global Supply Chain Partners",
+    "total": 15225.0,
+    "currency": "USD",
+    "due_date": "2026-03-18",
+    "line_items": [
+      [
+        "WidgetA",
+        14
+      ],
+      [
+        "GadgetX",
+        8
+      ],
+      [
+        "WidgetB",
+        10
+      ]
+    ]
+  },
+  "invoice_1006.csv": {
+    "invoice_number": "INV-1006",
+    "vendor": "Acme Industrial Supplies",
+    "total": 2750.0,
+    "currency": null,
+    "due_date": "2026-02-10",
+    "line_items": [
+      [
+        "WidgetA",
+        5
+      ],
+      [
+        "WidgetB",
+        3
+      ]
+    ]
+  },
+  "invoice_1007.csv": {
+    "invoice_number": "INV-1007",
+    "vendor": "MegaWidgets Corp",
+    "total": 15525.0,
+    "currency": null,
+    "due_date": "2026-02-28",
+    "line_items": [
+      [
+        "WidgetA",
+        20
+      ],
+      [
+        "WidgetB",
+        15
+      ],
+      [
+        "GadgetX",
+        3
+      ]
+    ]
+  },
+  "invoice_1008.txt": {
+    "invoice_number": "INV-1008",
+    "vendor": "NoProd Industries",
+    "total": 9900.0,
+    "currency": "USD",
+    "due_date": "2026-01-20",
+    "line_items": [
+      [
+        "SuperGizmo",
+        12
+      ],
+      [
+        "MegaSprocket",
+        6
+      ]
+    ]
+  },
+  "invoice_1009.json": {
+    "invoice_number": "INV-1009",
+    "vendor": null,
+    "total": -250.0,
+    "currency": "USD",
+    "due_date": null,
+    "line_items": [
+      [
+        "WidgetA",
+        -5
+      ],
+      [
+        "WidgetB",
+        2
+      ]
+    ]
+  },
+  "invoice_1010.txt": {
+    "invoice_number": "INV-1010",
+    "vendor": "Consolidated Materials Group",
+    "total": 7185.0,
+    "currency": "USD",
+    "due_date": "2026-02-26",
+    "line_items": [
+      [
+        "WidgetA",
+        8
+      ],
+      [
+        "WidgetB",
+        4
+      ],
+      [
+        "GadgetX",
+        2
+      ],
+      [
+        "WidgetA",
+        4
+      ]
+    ]
+  },
+  "invoice_1011.pdf": {
+    "invoice_number": "INV-1011",
+    "vendor": "Summit Manufacturing Co.",
+    "total": 3000.0,
+    "currency": "USD",
+    "due_date": "2026-02-20",
+    "line_items": [
+      [
+        "WidgetA",
+        6
+      ],
+      [
+        "WidgetB",
+        3
+      ]
+    ]
+  },
+  "invoice_1011.txt": {
+    "invoice_number": "INV-1011",
+    "vendor": "Summit Manufacturing Co.",
+    "total": 3000.0,
+    "currency": "USD",
+    "due_date": "2026-02-20",
+    "line_items": [
+      [
+        "WidgetA",
+        6
+      ],
+      [
+        "WidgetB",
+        3
+      ]
+    ]
+  },
+  "invoice_1012.pdf": {
+    "invoice_number": "INV-1012",
+    "vendor": "QuickShip Distributers",
+    "total": 9975.0,
+    "currency": "USD",
+    "due_date": "2026-02-25",
+    "line_items": [
+      [
+        "WidgetA",
+        12
+      ],
+      [
+        "WidgetB",
+        7
+      ],
+      [
+        "GadgetX",
+        4
+      ]
+    ]
+  },
+  "invoice_1012.txt": {
+    "invoice_number": "INV-1012",
+    "vendor": "QuickShip Distributers",
+    "total": 9975.0,
+    "currency": "USD",
+    "due_date": "2026-02-25",
+    "line_items": [
+      [
+        "WidgetA",
+        12
+      ],
+      [
+        "WidgetB",
+        7
+      ],
+      [
+        "GadgetX",
+        4
+      ]
+    ]
+  },
+  "invoice_1013.json": {
+    "invoice_number": "INV-1013",
+    "vendor": "Atlas Industrial Supply",
+    "total": 22562.8,
+    "currency": "USD",
+    "due_date": "2026-03-24",
+    "line_items": [
+      [
+        "WidgetA",
+        15
+      ],
+      [
+        "WidgetB",
+        10
+      ],
+      [
+        "GadgetX",
+        5
+      ],
+      [
+        "WidgetA",
+        5
+      ],
+      [
+        "WidgetB",
+        8
+      ],
+      [
+        "GadgetX",
+        3
+      ],
+      [
+        "WidgetA",
+        2
+      ],
+      [
+        "GadgetX",
+        1
+      ]
+    ]
+  },
+  "invoice_1013.pdf": {
+    "invoice_number": "INV-1013",
+    "vendor": "Atlas Industrial Supply",
+    "total": 22562.8,
+    "currency": "USD",
+    "due_date": "2026-03-24",
+    "line_items": [
+      [
+        "WidgetA",
+        15
+      ],
+      [
+        "WidgetB",
+        10
+      ],
+      [
+        "GadgetX",
+        5
+      ],
+      [
+        "WidgetA",
+        5
+      ],
+      [
+        "WidgetB",
+        8
+      ],
+      [
+        "GadgetX",
+        3
+      ],
+      [
+        "WidgetA",
+        2
+      ],
+      [
+        "GadgetX",
+        1
+      ]
+    ]
+  },
+  "invoice_1014.xml": {
+    "invoice_number": "INV-1014",
+    "vendor": "TechParts International",
+    "total": 4125.0,
+    "currency": "EUR",
+    "due_date": "2026-02-26",
+    "line_items": [
+      [
+        "WidgetA",
+        4
+      ],
+      [
+        "WidgetB",
+        6
+      ]
+    ]
+  },
+  "invoice_1015.csv": {
+    "invoice_number": "INV-1015",
+    "vendor": "Reliable Components Inc.",
+    "total": 6500.0,
+    "currency": null,
+    "due_date": "2026-02-28",
+    "line_items": [
+      [
+        "WidgetA",
+        10
+      ],
+      [
+        "WidgetB",
+        5
+      ],
+      [
+        "GadgetX",
+        2
+      ]
+    ]
+  },
+  "invoice_1016.json": {
+    "invoice_number": "INV-1016",
+    "vendor": "Widgets Inc.",
+    "total": 3233.0,
+    "currency": "USD",
+    "due_date": "2026-02-27",
+    "line_items": [
+      [
+        "WidgetA",
+        4
+      ],
+      [
+        "WidgetB",
+        2
+      ],
+      [
+        "WidgetC",
+        3
+      ]
+    ]
+  }
+}
