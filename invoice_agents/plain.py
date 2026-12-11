@@ -6,6 +6,7 @@ descriptions. Technical codes stay in "Details for engineers".
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from .config import HIGH_VALUE_THRESHOLD
@@ -255,6 +256,37 @@ def outcome_sentence(result) -> str:
     if any("invalid" in r or "disagree" in r for r in result.reasons):
         return f"{prefix}: the reviewers couldn't agree, so a person decides"
     return f"{prefix}: it needs a person's judgment"
+
+
+# --- held invoices ----------------------------------------------------------------------------
+SECOND_REVIEWER = "Our second reviewer asked a question about this invoice:"
+_TECH_PREFIX = re.compile(r"^(critic|approver|policy|llm|model)\s*:\s*", re.I)
+
+
+def plain_question(text: str) -> str:
+    """A reviewer's objection, cleaned of technical prefixes, as one plain sentence."""
+    t = _TECH_PREFIX.sub("", (text or "").strip()).rstrip(".")
+    return (t[:1].upper() + t[1:] + ".") if t else ""
+
+
+def hold_explanation(findings: list[Finding], questions: list[str], reasons: str | None = None) -> dict:
+    """What 'Why it was held' shows. Never repeats internal reasons like 'all mandatory checks passed'.
+
+    Returns {"intro": str | None, "lines": [str]} where lines are plain sentences.
+    """
+    held = [plain_finding(f) for f in findings if f.requires_human or f.severity in ("warning", "hard_fail")]
+    if held:
+        seen = {(p["title"], p["sentence"]): p for p in held}
+        return {"intro": None, "lines": [f"**{p['title']}**: {p['sentence']}." for p in seen.values()]}
+    qs = [q for q in dict.fromkeys(plain_question(x) for x in questions) if q]
+    if qs:
+        return {"intro": SECOND_REVIEWER, "lines": qs}
+    r = (reasons or "").lower()
+    if "ingestion" in r or "guardrail" in r or "trustworthy" in r:
+        return {"intro": None, "lines": [_input_problem(r)[:1].upper() + _input_problem(r)[1:] + "."]}
+    if "payment blocked" in r:
+        return {"intro": None, "lines": ["A final safety check stopped the payment, so a person should look."]}
+    return {"intro": SECOND_REVIEWER, "lines": ["Is everything on this invoice as expected? It needs a person's judgment."]}
 
 
 # --- timeline -------------------------------------------------------------------------------

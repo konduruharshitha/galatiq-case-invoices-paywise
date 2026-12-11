@@ -1,5 +1,6 @@
 """UI smoke tests and plain-language wording for a non-technical finance user."""
 import contextlib
+import json
 import io
 import re
 from pathlib import Path
@@ -222,3 +223,33 @@ def test_engineer_settings_survive_page_changes(app):
     app.sidebar.radio[0].set_value("Home").run()
     assert app.session_state["ledger_mode"] == "Start fresh"
     assert app.session_state["use_grok"] is False  # no key in tests
+
+
+# --- hold wording --------------------------------------------------------------------------------
+def test_hold_without_findings_shows_second_reviewer_question():
+    from invoice_agents.plain import SECOND_REVIEWER, hold_explanation
+    why = hold_explanation([], ["critic: the vendor history shows two rejected invoices this month"],
+                           "all mandatory checks passed | critic: the vendor history shows two rejected invoices")
+    assert why["intro"] == SECOND_REVIEWER
+    assert why["lines"] == ["The vendor history shows two rejected invoices this month."]
+    # no questions recorded: still never the internal reason
+    fallback = hold_explanation([], [], "all mandatory checks passed")
+    assert fallback["intro"] == SECOND_REVIEWER
+    assert "mandatory" not in " ".join(fallback["lines"]).lower()
+
+
+def test_critic_hold_is_stored_and_shown_plainly(app):
+    # A grounded Critic hold on clean 1001: no findings to show, only the reviewer's question.
+    from tests.fakes import OracleLLM
+    import os
+    db = Database.open(Path(os.environ["INVOICE_DB_PATH"]))
+    with contextlib.redirect_stdout(io.StringIO()):
+        r = process_invoice(ROOT / "data" / "invoices" / "invoice_1001.txt", db=db, log_dir=None,
+                            llm=OracleLLM(critic_decision="human_review"))
+    assert r.outcome == "human_review"
+    assert json.loads(db.review_items()[0]["review_questions"]) == ["model objection"]
+    app.sidebar.radio[0].set_value("Needs a person").run()
+    text = page_text(app)
+    assert "Our second reviewer asked a question about this invoice:" in text
+    assert "Model objection." in text
+    assert "mandatory" not in text.lower() and "critic:" not in text.lower()

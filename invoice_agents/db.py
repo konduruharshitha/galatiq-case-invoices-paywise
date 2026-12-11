@@ -50,7 +50,8 @@ CREATE TABLE IF NOT EXISTS review_queue (
     resolved       TEXT,
     invoice_json   TEXT,
     findings_json  TEXT,
-    ledger_id      INTEGER
+    ledger_id      INTEGER,
+    review_questions TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_ledger_vendor_number ON ledger(vendor, invoice_number);
 CREATE INDEX IF NOT EXISTS idx_ledger_hash ON ledger(content_hash);
@@ -87,7 +88,7 @@ class Database:
     def init_schema(self) -> None:
         self.conn.executescript(SCHEMA)
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(review_queue)")}
-        for col, kind in (("findings_json", "TEXT"), ("ledger_id", "INTEGER")):  # older inventory.db files
+        for col, kind in (("findings_json", "TEXT"), ("ledger_id", "INTEGER"), ("review_questions", "TEXT")):  # older inventory.db files
             if col not in cols:
                 self.conn.execute(f"ALTER TABLE review_queue ADD COLUMN {col} {kind}")
         self.conn.commit()
@@ -195,16 +196,20 @@ class Database:
             self.enqueue_review(invoice_number=it["invoice_number"], vendor=it["vendor"], total=it["total"],
                                 currency=it["currency"], source_file=it["source_file"], reasons=it["reasons"],
                                 invoice_json=it["invoice_json"], findings_json=it.get("findings_json"),
-                                ledger_id=id_map.get(it.get("ledger_id")))
+                                ledger_id=id_map.get(it.get("ledger_id")),
+                                review_questions=it.get("review_questions"))
 
     # ---- review queue ---------------------------------------------------
     def enqueue_review(self, *, invoice_number, vendor, total, currency, source_file, reasons,
-                       invoice_json, findings_json: str | None = None, ledger_id: int | None = None) -> int:
+                       invoice_json, findings_json: str | None = None, ledger_id: int | None = None,
+                       review_questions: str | None = None) -> int:
         cur = self.conn.execute(
             "INSERT INTO review_queue(invoice_number, vendor, total, currency, source_file, reasons, "
-            "created, invoice_json, findings_json, ledger_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "created, invoice_json, findings_json, ledger_id, review_questions) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (invoice_number, vendor, total, currency, source_file, reasons,
-             datetime.now(timezone.utc).isoformat(timespec="seconds"), invoice_json, findings_json, ledger_id),
+             datetime.now(timezone.utc).isoformat(timespec="seconds"), invoice_json, findings_json, ledger_id,
+             review_questions),
         )
         self.conn.commit()
         return int(cur.lastrowid)

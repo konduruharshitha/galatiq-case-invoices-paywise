@@ -95,6 +95,8 @@ def human_review(state: GraphState, ctx: Ctx) -> dict:
         source_file=(inv.source_file if inv else None) or state["file_path"].split("/")[-1],
         reasons=" | ".join(reasons), invoice_json=inv.model_dump_json() if inv else None,
         findings_json=json.dumps([f.model_dump() for f in state.get("findings") or []]), ledger_id=row,
+        review_questions=json.dumps(list(dict.fromkeys(
+            o for r in state.get("critic_rounds") or [] for o in r.get("objections") or []))),
     )
     events = [ctx.log("supervisor", "queued_for_human_review", queue_id=qid, ledger_id=row, reasons=reasons)]
     return {"status": "needs_review", "done": True, "trace": events}

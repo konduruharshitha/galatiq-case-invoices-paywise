@@ -20,7 +20,7 @@ from invoice_agents.db import Database
 from invoice_agents.graph import ProcessResult, open_persistent_db, process_invoice
 from invoice_agents.models import Finding
 from invoice_agents.plain import (
-    OUTCOME_LABEL, describe, money, outcome_sentence, plain_finding, timeline,
+    OUTCOME_LABEL, describe, hold_explanation, money, outcome_sentence, plain_finding, timeline,
 )
 from invoice_agents.review import ReviewError, amount_due, approve_and_pay, reject_item
 
@@ -442,13 +442,12 @@ def page_review() -> None:
                         f" · {money(it['total'], cur)}")
             st.caption(f"From the file {it['source_file']}, held {(it['created'] or '')[:16].replace('T', ' at ')}")
             findings = [Finding(**f) for f in json.loads(it.get("findings_json") or "[]")]
-            reasons = [plain_finding(f) for f in findings if f.requires_human or f.severity == "warning"]
+            why = hold_explanation(findings, json.loads(it.get("review_questions") or "[]"), it["reasons"])
             st.markdown("**Why it was held**")
-            if reasons:
-                for p in {(x["title"], x["sentence"]): x for x in reasons}.values():
-                    st.markdown(f"- **{p['title']}**: {p['sentence']}.")
-            else:
-                st.markdown(f"- {esc((it['reasons'] or 'A reviewer asked for a person to decide.').split(' | ')[0])}")
+            if why["intro"]:
+                st.markdown(why["intro"])
+            for line in why["lines"]:
+                st.markdown(f"- {line}")
             due = amount_due(db, it)
             if due is None:
                 st.markdown("**If you approve:** nothing can be paid automatically (no amount was read).")
