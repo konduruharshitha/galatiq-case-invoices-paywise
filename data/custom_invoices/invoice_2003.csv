@@ -1,0 +1,6 @@
+Invoice Number,Vendor,Date,Due Date,Item,Qty,Unit Price,Line Total
+INV-2003,Harbor Line Supply,2026-02-05,2026-03-07,WidgetB,6,500.00,3000.00
+INV-2003,Harbor Line Supply,2026-02-05,2026-03-07,WidgetB,6,500.00,3000.00
+,,,,,,Subtotal:,6000.00
+,,,,,,Tax (0%):,0.00
+,,,,,,Total:,6000.00

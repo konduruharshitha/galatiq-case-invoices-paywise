@@ -1,0 +1,7 @@
+{
+  "invoice_2001.txt": "pay",
+  "invoice_2002.json": "human_review",
+  "invoice_2003.csv": "reject",
+  "invoice_2004.txt": "pay",
+  "invoice_2005.json": "pay"
+}

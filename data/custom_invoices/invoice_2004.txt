@@ -1,0 +1,14 @@
+INVOICE #INV-2004
+
+Vendor: Kestrel Industrial Co.
+Date: February 6, 2026
+Due Date: March 8, 2026
+
+Description                Qty     Rate        Amount
+-------------------------------------------------------
+GadgetX                     5      $750.00     $3,750.00
+                                           -----------
+                               Subtotal:     $3,750.00
+                               TOTAL:        $3,750.00
+
+Payment Terms: Net 30
