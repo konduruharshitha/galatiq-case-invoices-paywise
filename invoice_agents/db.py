@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS ledger (
     source_file    TEXT,
     timestamp      TEXT NOT NULL,
     content_hash   TEXT,
-    plain_note     TEXT
+    plain_note     TEXT,
+    currency       TEXT
 );
 CREATE TABLE IF NOT EXISTS review_queue (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -88,8 +89,10 @@ class Database:
 
     def init_schema(self) -> None:
         self.conn.executescript(SCHEMA)
-        if "plain_note" not in {r[1] for r in self.conn.execute("PRAGMA table_info(ledger)")}:
-            self.conn.execute("ALTER TABLE ledger ADD COLUMN plain_note TEXT")
+        ledger_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(ledger)")}
+        for col in ("plain_note", "currency"):  # older inventory.db files
+            if col not in ledger_cols:
+                self.conn.execute(f"ALTER TABLE ledger ADD COLUMN {col} TEXT")
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(review_queue)")}
         for col, kind in (("findings_json", "TEXT"), ("ledger_id", "INTEGER"), ("review_questions", "TEXT")):  # older inventory.db files
             if col not in cols:
@@ -148,13 +151,14 @@ class Database:
         source_file: str = "",
         content_hash: str | None = None,
         plain_note: str | None = None,
+        currency: str | None = None,
     ) -> int:
         cur = self.conn.execute(
             "INSERT INTO ledger(invoice_number, vendor, total, status, decision, reasons, "
-            "source_file, timestamp, content_hash, plain_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "source_file, timestamp, content_hash, plain_note, currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 invoice_number, vendor, total, status, decision, reasons, source_file,
-                datetime.now(timezone.utc).isoformat(timespec="seconds"), content_hash, plain_note,
+                datetime.now(timezone.utc).isoformat(timespec="seconds"), content_hash, plain_note, currency,
             ),
         )
         self.conn.commit()
@@ -196,7 +200,7 @@ class Database:
             id_map[r["id"]] = self.write_ledger(
                 invoice_number=r["invoice_number"], vendor=r["vendor"], total=r["total"], status=r["status"],
                 decision=r["decision"], reasons=r["reasons"], source_file=r["source_file"],
-                content_hash=r["content_hash"], plain_note=r.get("plain_note"))
+                content_hash=r["content_hash"], plain_note=r.get("plain_note"), currency=r.get("currency"))
         open_keys = {(x["source_file"], x["invoice_number"]) for x in self.review_items()}
         for it in other.review_items():
             if (it["source_file"], it["invoice_number"]) in open_keys:

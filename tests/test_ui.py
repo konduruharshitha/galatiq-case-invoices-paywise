@@ -298,7 +298,7 @@ def test_payment_history_table_is_plain_and_truncated(app):
         next(b for b in app.button if b.label == "Check this invoice").click().run()
     app.sidebar.radio[0].set_value("All results").run()
     assert not app.exception
-    history = next(df.value for df in app.dataframe if "Note" in df.value.columns and "When" in df.value.columns)
+    history = next(t.value for t in app.table if "Note" in t.value.columns and "When" in t.value.columns)
     for note in history["Note"]:
         assert len(note) <= NOTE_PREVIEW and not RAW.search(note), note
     assert any(n.endswith("…") for n in history["Note"])  # 1007's note is long

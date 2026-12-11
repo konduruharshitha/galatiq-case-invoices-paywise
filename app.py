@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parent
 SAMPLE_DIRS = [ROOT / "data" / "invoices", ROOT / "data" / "custom_invoices"]
 PAGES = ["Home", "Process an invoice", "All results", "Needs a person"]
 REMEMBER, FRESH = "Remember past invoices", "Start fresh"
-GREEN, RED, AMBER, BLUE = "#16a34a", "#dc2626", "#f59e0b", "#2563eb"
+GREEN, RED, AMBER, TEAL = "#16a34a", "#dc2626", "#f59e0b", "#0F766E"
 POLICY = "Invoices over $10,000 get a second review. Anything uncertain goes to a person."
 
 st.set_page_config(page_title="Paywise", page_icon="🧾", layout="wide")
@@ -39,12 +39,12 @@ CSS = """
 .pw-card {border:1px solid #e5e7eb; border-radius:12px; padding:16px 18px; background:#fff; min-height:150px;}
 .pw-stats {display:flex; flex-wrap:wrap; gap:12px; margin:4px 0 8px 0;}
 .pw-stat {flex:1 1 120px; border:1px solid #e5e7eb; border-radius:12px; padding:12px 16px; background:#fff;
-          border-top:4px solid var(--c, #2563eb);}
+          border-top:4px solid var(--c, #0F766E);}
 .pw-stat .l {color:#6b7280; font-size:0.86rem;}
 .pw-stat .v {font-size:1.4rem; font-weight:650; color:#111827; line-height:1.3;}
 .pw-card h4 {margin:0 0 4px 0; font-size:1.02rem;}
 .pw-card p {margin:0; color:#4b5563;}
-.pw-num {display:inline-block; width:26px; height:26px; border-radius:50%; background:#2563eb; color:#fff;
+.pw-num {display:inline-block; width:26px; height:26px; border-radius:50%; background:#0F766E; color:#fff;
          text-align:center; line-height:26px; font-weight:600; margin-right:8px; font-size:0.9rem;}
 .pw-label {color:#6b7280; font-size:0.82rem; margin-bottom:2px;}
 .pw-value {font-size:1.08rem; font-weight:600; color:#111827;}
@@ -400,7 +400,7 @@ def page_results() -> None:
     rejected = [r for r in res if r["status"] == "rejected"]
     held = [r for r in res if r["status"] == "needs_review"]
     usd = lambda rows, key: sum((r[key] or 0) for r in rows if r["currency"] == "USD" and (r[key] or 0) > 0)  # noqa: E731
-    stat_cards([("Invoices processed", len(res), BLUE), ("Total paid", money(usd(paid, "paid")), GREEN),
+    stat_cards([("Invoices processed", len(res), TEAL), ("Total paid", money(usd(paid, "paid")), GREEN),
                 ("Paid automatically", len(paid), GREEN), ("Needs a person", len(held), AMBER),
                 ("Money stopped", money(usd(rejected, "total")), RED)])
     st.caption("Money stopped is the total of the invoices we rejected. Amounts in other currencies are not added in.")
@@ -412,12 +412,11 @@ def page_results() -> None:
             + '<div class="pw-legend">' + "".join(f'<span style="background:{c}"></span>{t} {k}'
                                                   for c, k, t in segs) + "</div>", unsafe_allow_html=True)
         st.write("")
-        st.dataframe(pd.DataFrame([{
+        st.table(pd.DataFrame([{
             "Invoice": r["invoice"], "Supplier": r["supplier"],
             "Amount": money(r["total"], r["currency"]) if r["total"] is not None else "—",
-            "Result": OUTCOME_LABEL[r["status"]], "Why": r["why"], "What it was": r["label"],
-        } for r in reversed(res)]), hide_index=True, width="stretch",
-            column_config={"Why": st.column_config.TextColumn(width="large")})
+            "Result": OUTCOME_LABEL[r["status"]], "Why": r["why"], "What it was": r["label"].split(" · ", 1)[-1],
+        } for r in reversed(res)]), hide_index=True)
     else:
         st.info("Nothing checked yet in this session. Run all samples, or check one invoice.")
 
@@ -425,12 +424,12 @@ def page_results() -> None:
     word = {"paid": "Paid", "rejected": "Rejected", "pending_review": "Waiting for a person"}
     with st.expander("Payment history"):
         if rows:
-            st.dataframe(pd.DataFrame([{
+            st.table(pd.DataFrame([{
                 "When": (r["timestamp"] or "")[:16].replace("T", " "), "Invoice": r["invoice_number"] or "—",
-                "Supplier": r["vendor"] or "—", "Amount": money(r["total"]) if r["total"] is not None else "—",
+                "Supplier": r["vendor"] or "—",
+                "Amount": money(r["total"], r.get("currency")) if r["total"] is not None else "—",
                 "Status": word.get(r["status"], "—"), "Note": preview(history_note(r)),
-            } for r in rows]), hide_index=True, width="stretch",
-                column_config={"Note": st.column_config.TextColumn(width="large")})
+            } for r in rows]), hide_index=True)
             st.caption("Long notes are shortened here; the full text is under Payment history: full notes.")
         else:
             st.caption("No payments or decisions remembered yet.")
@@ -505,12 +504,11 @@ def page_review() -> None:
     done = [d for d in db.review_items(status=None) if d["status"] != "open"]
     if done:
         with st.expander("Already decided"):
-            st.dataframe(pd.DataFrame([{
+            st.table(pd.DataFrame([{
                 "Invoice": d["invoice_number"], "Supplier": d["vendor"], "Amount": money(d["total"], d["currency"]),
                 "Decision": "Approved" if d["status"] == "approved" else "Rejected",
                 "Note": preview(history_note(db.ledger_row(d.get("ledger_id")) or {}, d)),
-            } for d in done]), hide_index=True, width="stretch",
-                column_config={"Note": st.column_config.TextColumn(width="large")})
+            } for d in done]), hide_index=True)
         with st.expander("Already decided: full notes"):
             for d in done:
                 st.markdown(f"**{esc(d['invoice_number'] or 'No invoice number')} · {esc(d['vendor'] or 'No supplier')}**"

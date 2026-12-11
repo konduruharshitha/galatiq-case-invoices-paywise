@@ -27,7 +27,7 @@ def ledger_write(ctx: Ctx, inv: Invoice, status: str, decision: str, reasons: li
                  state: GraphState | None = None) -> int:
     note = ledger_note(status, (state or {}).get("findings") or [], _questions(state or {}), " | ".join(reasons))
     return ctx.db.write_ledger(
-        plain_note=note,
+        plain_note=note, currency=(inv.currency or "USD").upper() if inv else None,
         invoice_number=inv.invoice_number if inv else None,
         vendor=inv.vendor if inv else None,
         total=inv.total if inv else None,

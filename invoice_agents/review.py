@@ -84,7 +84,7 @@ def approve_and_pay(db: Database, review_id: int, reviewer_note: str = "") -> di
     else:
         db.write_ledger(invoice_number=inv.invoice_number, vendor=inv.vendor, total=due.amount, status="paid",
                         decision="approve", reasons=note, source_file=inv.source_file or "",
-                        content_hash=inv.content_hash(), plain_note=plain)
+                        content_hash=inv.content_hash(), plain_note=plain, currency=due.currency)
     db.resolve_review(review_id, "approved", note)
     return {**result, "amount": due.amount}
 
@@ -104,5 +104,5 @@ def reject_item(db: Database, review_id: int, reviewer_note: str) -> None:
     else:
         db.write_ledger(invoice_number=item["invoice_number"], vendor=item["vendor"], total=item["total"],
                         status="rejected", decision="reject", reasons=note, source_file=item["source_file"] or "",
-                        plain_note=plain)
+                        plain_note=plain, currency=item.get("currency"))
     db.resolve_review(review_id, "rejected", note)
