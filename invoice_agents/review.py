@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from .agents.payment import mock_payment
 from .db import Database
 from .models import Invoice
+from .plain import person_note
 
 
 class ReviewError(Exception):
@@ -75,13 +76,15 @@ def approve_and_pay(db: Database, review_id: int, reviewer_note: str = "") -> di
     note = f"human approved: {reviewer_note}".strip(": ")
     if due.already_paid:
         note += f" | paid difference {due.amount:,.2f} (total {due.invoice_total:,.2f}, already paid {due.already_paid:,.2f})"
+    plain = person_note(True, reviewer_note, due.amount, due.invoice_total, due.already_paid, due.currency)
     pending = db.ledger_row(item.get("ledger_id"))
     if pending and pending["status"] == "pending_review":   # the held row becomes the payment
         db.update_ledger_status(pending["id"], "paid", "approve", note, total=due.amount)
+        db.set_plain_note(pending["id"], plain)
     else:
         db.write_ledger(invoice_number=inv.invoice_number, vendor=inv.vendor, total=due.amount, status="paid",
                         decision="approve", reasons=note, source_file=inv.source_file or "",
-                        content_hash=inv.content_hash())
+                        content_hash=inv.content_hash(), plain_note=plain)
     db.resolve_review(review_id, "approved", note)
     return {**result, "amount": due.amount}
 
@@ -93,10 +96,13 @@ def reject_item(db: Database, review_id: int, reviewer_note: str) -> None:
     if not reviewer_note or not reviewer_note.strip():
         raise ReviewError("a note is required to reject an invoice")
     note = f"human rejected: {reviewer_note.strip()}"
+    plain = person_note(False, reviewer_note)
     pending = db.ledger_row(item.get("ledger_id"))
     if pending and pending["status"] == "pending_review":
         db.update_ledger_status(pending["id"], "rejected", "reject", note)
+        db.set_plain_note(pending["id"], plain)
     else:
         db.write_ledger(invoice_number=item["invoice_number"], vendor=item["vendor"], total=item["total"],
-                        status="rejected", decision="reject", reasons=note, source_file=item["source_file"] or "")
+                        status="rejected", decision="reject", reasons=note, source_file=item["source_file"] or "",
+                        plain_note=plain)
     db.resolve_review(review_id, "rejected", note)

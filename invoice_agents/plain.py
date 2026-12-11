@@ -289,6 +289,56 @@ def hold_explanation(findings: list[Finding], questions: list[str], reasons: str
     return {"intro": SECOND_REVIEWER, "lines": ["Is everything on this invoice as expected? It needs a person's judgment."]}
 
 
+# --- payment history notes -------------------------------------------------------------------
+NOTE_PREVIEW = 80
+
+
+def _strip_md(s: str) -> str:
+    return s.replace("**", "")
+
+
+def ledger_note(status: str, findings: list[Finding], questions: list[str] = (), reasons: str = "") -> str:
+    """One plain sentence recorded with each payment-history row."""
+    serious = [f for f in findings if f.severity == "hard_fail"]
+    cautions = [f for f in findings if f.severity == "warning"]
+    if status == "paid":
+        if cautions:
+            return f"Paid automatically. Every check passed; noted: {_lower_first(plain_finding(cautions[0])['sentence'])}."
+        return "Paid automatically. Every check passed."
+    if status == "rejected":
+        if serious:
+            more = f"; plus {len(serious) - 1} more problem{'s' if len(serious) > 2 else ''}" if len(serious) > 1 else ""
+            return f"Rejected: {_lower_first(plain_finding(serious[0])['sentence'])}{more}."
+        return "Rejected by the reviewers."
+    held = [f for f in findings if f.requires_human] or [f for f in findings if f.severity == "warning"]
+    if held:
+        return f"Waiting for a person: {_lower_first(plain_finding(held[0])['sentence'])}."
+    why = hold_explanation(findings, list(questions), reasons)
+    first = _strip_md(why["lines"][0]).rstrip(".")
+    if why["intro"]:
+        return f"Waiting for a person. The second reviewer asked: {_lower_first(first)}."
+    return f"Waiting for a person: {_lower_first(first)}."
+
+
+def person_note(approved: bool, note: str = "", paid: float | None = None, total: float | None = None,
+                already_paid: float = 0.0, currency: str = "USD") -> str:
+    note = (note or "").strip().rstrip(".")
+    if not approved:
+        return f"Rejected by a person: {note}." if note else "Rejected by a person."
+    text = "Approved by a person" + (f": {note}" if note else "") + "."
+    if paid is not None and already_paid:
+        text += (f" Paid the difference of {money(paid, currency)} (invoice {money(total, currency)}, "
+                 f"{money(already_paid, currency)} already paid for the original).")
+    elif paid is not None:
+        text += f" Paid {money(paid, currency)}."
+    return text
+
+
+def preview(text: str, n: int = NOTE_PREVIEW) -> str:
+    text = text or ""
+    return text if len(text) <= n else text[: n - 1].rsplit(" ", 1)[0] + "…"
+
+
 # --- timeline -------------------------------------------------------------------------------
 @dataclass
 class Step:

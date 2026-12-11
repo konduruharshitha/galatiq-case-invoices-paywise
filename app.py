@@ -20,7 +20,7 @@ from invoice_agents.db import Database
 from invoice_agents.graph import ProcessResult, open_persistent_db, process_invoice
 from invoice_agents.models import Finding
 from invoice_agents.plain import (
-    OUTCOME_LABEL, describe, hold_explanation, money, outcome_sentence, plain_finding, timeline,
+    OUTCOME_LABEL, describe, hold_explanation, money, outcome_sentence, plain_finding, preview, timeline,
 )
 from invoice_agents.review import ReviewError, amount_due, approve_and_pay, reject_item
 
@@ -169,6 +169,16 @@ def stat_cards(items: list[tuple[str, object, str]]) -> None:
     st.markdown('<div class="pw-stats">' + "".join(
         f'<div class="pw-stat" style="--c:{c}"><div class="l">{esc(l)}</div><div class="v">{esc(v)}</div></div>'
         for l, v, c in items) + "</div>", unsafe_allow_html=True)
+
+
+def history_note(row: dict, review_item: dict | None = None) -> str:
+    """Plain note for a payment-history row; never the internal reasons text."""
+    if row.get("plain_note"):
+        return row["plain_note"]
+    if review_item is not None:
+        return ("Approved by a person." if review_item["status"] == "approved" else "Rejected by a person.")
+    return {"paid": "Paid.", "rejected": "Rejected.", "pending_review": "Waiting for a person."}.get(
+        row.get("status"), "No details recorded.")
 
 
 def pill(status: str) -> str:
@@ -407,15 +417,17 @@ def page_results() -> None:
     else:
         st.info("Nothing checked yet in this session. Run all samples, or check one invoice.")
 
+    rows = list(reversed(db.ledger_rows()))
+    word = {"paid": "Paid", "rejected": "Rejected", "pending_review": "Waiting for a person"}
     with st.expander("Payment history"):
-        rows = db.ledger_rows()
         if rows:
-            word = {"paid": "Paid", "rejected": "Rejected", "pending_review": "Waiting for a person"}
             st.dataframe(pd.DataFrame([{
-                "When": (r["timestamp"] or "")[:16].replace("T", " "), "Invoice": r["invoice_number"],
-                "Supplier": r["vendor"], "Amount": money(r["total"]) if r["total"] is not None else "—",
-                "Status": word.get(r["status"], r["status"]), "Note": (r["reasons"] or "")[:120],
-            } for r in reversed(rows)]), hide_index=True, width="stretch")
+                "When": (r["timestamp"] or "")[:16].replace("T", " "), "Invoice": r["invoice_number"] or "—",
+                "Supplier": r["vendor"] or "—", "Amount": money(r["total"]) if r["total"] is not None else "—",
+                "Status": word.get(r["status"], "—"), "Note": preview(history_note(r)),
+            } for r in rows]), hide_index=True, width="stretch",
+                column_config={"Note": st.column_config.TextColumn(width="large")})
+            st.caption("Long notes are shortened here; the full text is under Payment history: full notes.")
         else:
             st.caption("No payments or decisions remembered yet.")
         if st.button("Clear history", key="clear_history",
@@ -426,6 +438,11 @@ def page_results() -> None:
             ss.results = []
             ss.pop("last", None)
             st.rerun()
+    if rows:
+        with st.expander("Payment history: full notes"):
+            for r in rows:
+                st.markdown(f"**{esc(r['invoice_number'] or 'No invoice number')} · {esc(r['vendor'] or 'No supplier')}"
+                            f" · {word.get(r['status'], '—')}**  \n{esc(history_note(r))}")
 
 
 def page_review() -> None:
@@ -486,8 +503,14 @@ def page_review() -> None:
         with st.expander("Already decided"):
             st.dataframe(pd.DataFrame([{
                 "Invoice": d["invoice_number"], "Supplier": d["vendor"], "Amount": money(d["total"], d["currency"]),
-                "Decision": "Approved" if d["status"] == "approved" else "Rejected", "Note": d["resolution"],
-            } for d in done]), hide_index=True, width="stretch")
+                "Decision": "Approved" if d["status"] == "approved" else "Rejected",
+                "Note": preview(history_note(db.ledger_row(d.get("ledger_id")) or {}, d)),
+            } for d in done]), hide_index=True, width="stretch",
+                column_config={"Note": st.column_config.TextColumn(width="large")})
+        with st.expander("Already decided: full notes"):
+            for d in done:
+                st.markdown(f"**{esc(d['invoice_number'] or 'No invoice number')} · {esc(d['vendor'] or 'No supplier')}**"
+                            f"  \n{esc(history_note(db.ledger_row(d.get('ledger_id')) or {}, d))}")
 
 
 {"Home": page_home, "Process an invoice": page_process, "All results": page_results,

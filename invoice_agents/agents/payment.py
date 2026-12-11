@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 
 from ..models import Invoice
+from ..plain import ledger_note
 from .base import Ctx, GraphState
 
 AGENT = "payment"
@@ -18,8 +19,15 @@ def mock_payment(vendor, amount):
     return {"status": "success"}
 
 
-def ledger_write(ctx: Ctx, inv: Invoice, status: str, decision: str, reasons: list[str]) -> int:
+def _questions(state: GraphState) -> list[str]:
+    return list(dict.fromkeys(o for r in state.get("critic_rounds") or [] for o in r.get("objections") or []))
+
+
+def ledger_write(ctx: Ctx, inv: Invoice, status: str, decision: str, reasons: list[str],
+                 state: GraphState | None = None) -> int:
+    note = ledger_note(status, (state or {}).get("findings") or [], _questions(state or {}), " | ".join(reasons))
     return ctx.db.write_ledger(
+        plain_note=note,
         invoice_number=inv.invoice_number if inv else None,
         vendor=inv.vendor if inv else None,
         total=inv.total if inv else None,
@@ -65,7 +73,7 @@ def pay(state: GraphState, ctx: Ctx) -> dict:
     if result.get("status") != "success":
         reasons = (state.get("final_reasons") or []) + [f"payment failed: {result}"]
         return {"final_decision": "human_review", "final_reasons": reasons, "trace": events}
-    row = ledger_write(ctx, inv, "paid", "approve", state.get("final_reasons") or [])
+    row = ledger_write(ctx, inv, "paid", "approve", state.get("final_reasons") or [], state)
     events.append(ctx.log(AGENT, "tool:ledger_write", ledger_id=row, status="paid"))
     return {"payment": {**result, "amount": inv.total, "vendor": inv.vendor, "ledger_id": row},
             "status": "paid", "done": True, "trace": events}
@@ -76,7 +84,7 @@ def reject(state: GraphState, ctx: Ctx) -> dict:
     reasons = state.get("final_reasons") or []
     events = []
     if inv is not None:
-        row = ledger_write(ctx, inv, "rejected", "reject", reasons)
+        row = ledger_write(ctx, inv, "rejected", "reject", reasons, state)
         events.append(ctx.log("supervisor", "rejected", ledger_id=row, reasons=reasons))
     else:
         events.append(ctx.log("supervisor", "rejected_at_input", reasons=reasons))
@@ -88,15 +96,14 @@ def human_review(state: GraphState, ctx: Ctx) -> dict:
     reasons = state.get("final_reasons") or []
     row = None
     if inv is not None:
-        row = ledger_write(ctx, inv, "pending_review", "human_review", reasons)
+        row = ledger_write(ctx, inv, "pending_review", "human_review", reasons, state)
     qid = ctx.db.enqueue_review(
         invoice_number=inv.invoice_number if inv else None, vendor=inv.vendor if inv else None,
         total=inv.total if inv else None, currency=inv.currency if inv else None,
         source_file=(inv.source_file if inv else None) or state["file_path"].split("/")[-1],
         reasons=" | ".join(reasons), invoice_json=inv.model_dump_json() if inv else None,
         findings_json=json.dumps([f.model_dump() for f in state.get("findings") or []]), ledger_id=row,
-        review_questions=json.dumps(list(dict.fromkeys(
-            o for r in state.get("critic_rounds") or [] for o in r.get("objections") or []))),
+        review_questions=json.dumps(_questions(state)),
     )
     events = [ctx.log("supervisor", "queued_for_human_review", queue_id=qid, ledger_id=row, reasons=reasons)]
     return {"status": "needs_review", "done": True, "trace": events}

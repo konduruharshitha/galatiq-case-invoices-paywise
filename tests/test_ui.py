@@ -253,3 +253,53 @@ def test_critic_hold_is_stored_and_shown_plainly(app):
     assert "Our second reviewer asked a question about this invoice:" in text
     assert "Model objection." in text
     assert "mandatory" not in text.lower() and "critic:" not in text.lower()
+
+
+# --- payment history --------------------------------------------------------------------------
+RAW = re.compile(r"critic:|approver|mandatory|policy|human_review|hard_fail|requires_human|_[a-z]|\| ", re.I)
+
+
+def test_every_payment_history_note_is_plain():
+    from tests.fakes import OracleLLM
+    db = Database.fresh()
+    for p in SAMPLES:
+        quiet_run(p, db=db)
+    with contextlib.redirect_stdout(io.StringIO()):  # a Critic-held row too
+        process_invoice(ROOT / "data" / "invoices" / "invoice_1010.txt", db=Database.fresh(), log_dir=None,
+                        llm=OracleLLM(critic_decision="human_review", critic_grounds="finding",
+                                      critic_ref="price_mismatch"))
+    rows = db.ledger_rows()
+    assert len(rows) > 15
+    for r in rows:
+        assert r["plain_note"] and not RAW.search(r["plain_note"]), r["plain_note"]
+    by_status = {r["status"]: r["plain_note"] for r in rows}
+    assert by_status["paid"].startswith("Paid automatically")
+    assert by_status["rejected"].startswith("Rejected:")
+    assert by_status["pending_review"].startswith("Waiting for a person")
+
+
+def test_person_decisions_are_plain_and_show_the_difference():
+    from invoice_agents.review import approve_and_pay
+    db = Database.fresh()
+    quiet_run(ROOT / "data" / "invoices" / "invoice_1004.json", db=db)
+    quiet_run(ROOT / "data" / "invoices" / "invoice_1004_revised.json", db=db)
+    with contextlib.redirect_stdout(io.StringIO()):
+        approve_and_pay(db, db.review_items()[0]["id"], "PO amendment confirmed")
+    note = db.ledger_rows("paid")[-1]["plain_note"]
+    assert note == ("Approved by a person: PO amendment confirmed. Paid the difference of $4,050.00 "
+                    "(invoice $5,940.00, $1,890.00 already paid for the original).")
+
+
+def test_payment_history_table_is_plain_and_truncated(app):
+    from invoice_agents.plain import NOTE_PREVIEW
+    app.sidebar.radio[0].set_value("Process an invoice").run()
+    for label in ("Looks like fraud", "Totals don't add up", "Clean order (JSON)"):
+        app.selectbox[0].set_value(next(o for o in app.selectbox[0].options if label in o)).run()
+        next(b for b in app.button if b.label == "Check this invoice").click().run()
+    app.sidebar.radio[0].set_value("All results").run()
+    assert not app.exception
+    history = next(df.value for df in app.dataframe if "Note" in df.value.columns and "When" in df.value.columns)
+    for note in history["Note"]:
+        assert len(note) <= NOTE_PREVIEW and not RAW.search(note), note
+    assert any(n.endswith("…") for n in history["Note"])  # 1007's note is long
+    assert "Payment history: full notes" in [x.label for x in app.expander]
