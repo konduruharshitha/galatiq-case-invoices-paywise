@@ -9,6 +9,25 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
+Severity = Literal["hard_fail", "warning", "info"]
+
+
+class Finding(BaseModel):
+    """One result of a deterministic check.
+
+    hard_fail -> the invoice must be rejected; the model cannot override it.
+    warning   -> risk signal; blocks auto-pay above the $10K threshold.
+    requires_human -> forces human review regardless of amount (EUR, revisions,
+                      OCR repairs, prompt-injection text, duplicates-with-changes).
+    """
+
+    code: str
+    severity: Severity
+    message: str
+    tool: str
+    requires_human: bool = False
+
+
 class LineItem(BaseModel):
     item: str = Field(description="Normalized item name, e.g. 'WidgetA'")
     quantity: float | None = None
