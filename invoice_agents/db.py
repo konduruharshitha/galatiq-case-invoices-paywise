@@ -48,7 +48,9 @@ CREATE TABLE IF NOT EXISTS review_queue (
     resolution     TEXT,
     created        TEXT NOT NULL,
     resolved       TEXT,
-    invoice_json   TEXT
+    invoice_json   TEXT,
+    findings_json  TEXT,
+    ledger_id      INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_ledger_vendor_number ON ledger(vendor, invoice_number);
 CREATE INDEX IF NOT EXISTS idx_ledger_hash ON ledger(content_hash);
@@ -84,6 +86,10 @@ class Database:
 
     def init_schema(self) -> None:
         self.conn.executescript(SCHEMA)
+        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(review_queue)")}
+        for col, kind in (("findings_json", "TEXT"), ("ledger_id", "INTEGER")):  # older inventory.db files
+            if col not in cols:
+                self.conn.execute(f"ALTER TABLE review_queue ADD COLUMN {col} {kind}")
         self.conn.commit()
 
     def seed_inventory(self) -> None:
@@ -149,19 +155,56 @@ class Database:
         self.conn.commit()
         return int(cur.lastrowid)
 
-    def update_ledger_status(self, row_id: int, status: str, decision: str, reasons: str) -> None:
-        self.conn.execute("UPDATE ledger SET status = ?, decision = ?, reasons = ? WHERE id = ?",
-                          (status, decision, reasons, row_id))
+    def update_ledger_status(self, row_id: int, status: str, decision: str, reasons: str,
+                             total: float | None = None) -> None:
+        if total is None:
+            self.conn.execute("UPDATE ledger SET status = ?, decision = ?, reasons = ? WHERE id = ?",
+                              (status, decision, reasons, row_id))
+        else:
+            self.conn.execute("UPDATE ledger SET status = ?, decision = ?, reasons = ?, total = ? WHERE id = ?",
+                              (status, decision, reasons, total, row_id))
         self.conn.commit()
+
+    def ledger_row(self, row_id: int | None) -> dict | None:
+        if row_id is None:
+            return None
+        r = self.conn.execute("SELECT * FROM ledger WHERE id = ?", (row_id,)).fetchone()
+        return dict(r) if r else None
+
+    def absorb(self, other: "Database") -> None:
+        """Copy the ledger and open review items of a one-off (fresh) run into this database.
+
+        Used by the UI so 'Start fresh' checks still show up in history and in Needs a person.
+        Re-running the same file does not copy the same outcome twice.
+        """
+        id_map: dict[int, int] = {}
+        for r in other.ledger_rows():
+            same = self.find_by_hash(r["content_hash"]) if r["content_hash"] else []
+            match = next((x for x in same if x["status"] == r["status"] and x["source_file"] == r["source_file"]), None)
+            if match:
+                id_map[r["id"]] = match["id"]
+                continue
+            id_map[r["id"]] = self.write_ledger(
+                invoice_number=r["invoice_number"], vendor=r["vendor"], total=r["total"], status=r["status"],
+                decision=r["decision"], reasons=r["reasons"], source_file=r["source_file"],
+                content_hash=r["content_hash"])
+        open_keys = {(x["source_file"], x["invoice_number"]) for x in self.review_items()}
+        for it in other.review_items():
+            if (it["source_file"], it["invoice_number"]) in open_keys:
+                continue
+            self.enqueue_review(invoice_number=it["invoice_number"], vendor=it["vendor"], total=it["total"],
+                                currency=it["currency"], source_file=it["source_file"], reasons=it["reasons"],
+                                invoice_json=it["invoice_json"], findings_json=it.get("findings_json"),
+                                ledger_id=id_map.get(it.get("ledger_id")))
 
     # ---- review queue ---------------------------------------------------
     def enqueue_review(self, *, invoice_number, vendor, total, currency, source_file, reasons,
-                       invoice_json) -> int:
+                       invoice_json, findings_json: str | None = None, ledger_id: int | None = None) -> int:
         cur = self.conn.execute(
             "INSERT INTO review_queue(invoice_number, vendor, total, currency, source_file, reasons, "
-            "created, invoice_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "created, invoice_json, findings_json, ledger_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (invoice_number, vendor, total, currency, source_file, reasons,
-             datetime.now(timezone.utc).isoformat(timespec="seconds"), invoice_json),
+             datetime.now(timezone.utc).isoformat(timespec="seconds"), invoice_json, findings_json, ledger_id),
         )
         self.conn.commit()
         return int(cur.lastrowid)

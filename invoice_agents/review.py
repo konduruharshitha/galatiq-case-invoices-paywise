@@ -75,9 +75,13 @@ def approve_and_pay(db: Database, review_id: int, reviewer_note: str = "") -> di
     note = f"human approved: {reviewer_note}".strip(": ")
     if due.already_paid:
         note += f" | paid difference {due.amount:,.2f} (total {due.invoice_total:,.2f}, already paid {due.already_paid:,.2f})"
-    db.write_ledger(invoice_number=inv.invoice_number, vendor=inv.vendor, total=due.amount, status="paid",
-                    decision="approve", reasons=note, source_file=inv.source_file or "",
-                    content_hash=inv.content_hash())
+    pending = db.ledger_row(item.get("ledger_id"))
+    if pending and pending["status"] == "pending_review":   # the held row becomes the payment
+        db.update_ledger_status(pending["id"], "paid", "approve", note, total=due.amount)
+    else:
+        db.write_ledger(invoice_number=inv.invoice_number, vendor=inv.vendor, total=due.amount, status="paid",
+                        decision="approve", reasons=note, source_file=inv.source_file or "",
+                        content_hash=inv.content_hash())
     db.resolve_review(review_id, "approved", note)
     return {**result, "amount": due.amount}
 
@@ -89,6 +93,10 @@ def reject_item(db: Database, review_id: int, reviewer_note: str) -> None:
     if not reviewer_note or not reviewer_note.strip():
         raise ReviewError("a note is required to reject an invoice")
     note = f"human rejected: {reviewer_note.strip()}"
-    db.write_ledger(invoice_number=item["invoice_number"], vendor=item["vendor"], total=item["total"],
-                    status="rejected", decision="reject", reasons=note, source_file=item["source_file"] or "")
+    pending = db.ledger_row(item.get("ledger_id"))
+    if pending and pending["status"] == "pending_review":
+        db.update_ledger_status(pending["id"], "rejected", "reject", note)
+    else:
+        db.write_ledger(invoice_number=item["invoice_number"], vendor=item["vendor"], total=item["total"],
+                        status="rejected", decision="reject", reasons=note, source_file=item["source_file"] or "")
     db.resolve_review(review_id, "rejected", note)

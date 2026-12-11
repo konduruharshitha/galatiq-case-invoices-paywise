@@ -138,7 +138,8 @@ def approve(state: GraphState, ctx: Ctx) -> dict:
                               reasoning=reasoning))
 
     draft = {"decision": decision, "rule_decision": rule, "reasoning": reasoning, "source": source,
-             "reasons": reasons}
+             "reasons": reasons,
+             "first_decision": state["draft"].get("first_decision", decision) if rounds else decision}
     awaiting = bool(rounds) or needs_critic(decision, inv)
     if not awaiting:
         events.append(ctx.log(AGENT, "critic_skipped", why="reject under $10K is already the strictest outcome"))

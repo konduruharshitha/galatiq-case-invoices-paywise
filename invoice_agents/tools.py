@@ -46,20 +46,24 @@ def check_inventory(db: Database, invoice: Invoice) -> list[Finding]:
             if diff > PRICE_TOLERANCE + 1e-9:
                 findings.append(_f("price_mismatch", "warning",
                                    f"{li.item} billed at {_money(li.unit_price)} vs catalog "
-                                   f"{_money(rec.unit_price)} ({diff:.0%} difference)", tool))
+                                   f"{_money(rec.unit_price)} ({diff:.0%} difference)", tool,
+                                   item=li.item, billed=li.unit_price, catalog=rec.unit_price, pct=round(diff, 4)))
 
     for item, qty in requested.items():
         rec = db.get_item(item)
         if rec is None:
-            findings.append(_f("unknown_item", "hard_fail", f"{item} is not in the inventory catalog", tool))
+            findings.append(_f("unknown_item", "hard_fail", f"{item} is not in the inventory catalog", tool,
+                               item=item))
         elif rec.stock <= 0:
             findings.append(_f("out_of_stock", "hard_fail",
-                               f"{item} has zero stock; billing for {qty:g} units is suspicious", tool))
+                               f"{item} has zero stock; billing for {qty:g} units is suspicious", tool,
+                               item=item, requested=qty))
         elif qty > rec.stock:
             lines = sum(1 for li in invoice.line_items if li.item == item)
             where = f" across {lines} lines" if lines > 1 else ""
             findings.append(_f("insufficient_stock", "hard_fail",
-                               f"{item}: {qty:g} requested{where} but only {rec.stock} in stock", tool))
+                               f"{item}: {qty:g} requested{where} but only {rec.stock} in stock", tool,
+                               item=item, requested=qty, stock=rec.stock, lines=lines))
     if not invoice.line_items:
         findings.append(_f("no_line_items", "hard_fail", "invoice has no line items", tool))
     return findings
@@ -76,20 +80,21 @@ def check_totals(invoice: Invoice) -> list[Finding]:
     for i, li in enumerate(invoice.line_items, 1):
         if li.quantity is None or li.unit_price is None:
             findings.append(_f("line_incomplete", "hard_fail",
-                               f"line {i} ({li.item}) is missing quantity or unit price", tool))
+                               f"line {i} ({li.item}) is missing quantity or unit price", tool, line=i, item=li.item))
             continue
         expected = round(li.quantity * li.unit_price, 2)
         line_sum += expected
         if li.amount is not None and abs(li.amount - expected) > tol:
             findings.append(_f("line_amount_mismatch", "hard_fail",
                                f"line {i} ({li.item}): {li.quantity:g} x {_money(li.unit_price)} = "
-                               f"{_money(expected)}, invoice says {_money(li.amount)}", tool))
+                               f"{_money(expected)}, invoice says {_money(li.amount)}", tool,
+                               line=i, item=li.item, expected=expected, stated=li.amount))
     line_sum = round(line_sum, 2)
 
     if invoice.subtotal is not None and abs(invoice.subtotal - line_sum) > tol:
         findings.append(_f("subtotal_mismatch", "hard_fail",
                            f"line items sum to {_money(line_sum)} but subtotal says {_money(invoice.subtotal)}",
-                           tool))
+                           tool, lines_sum=line_sum, stated=invoice.subtotal))
 
     base = invoice.subtotal if invoice.subtotal is not None else line_sum
     expected_total = round(base + (invoice.tax or 0) + (invoice.shipping or 0), 2)
@@ -104,7 +109,8 @@ def check_totals(invoice: Invoice) -> list[Finding]:
         calc = " + ".join(parts) + f" = {_money(expected_total)}" if len(parts) > 1 else parts[0]
         findings.append(_f("total_mismatch", "hard_fail",
                            f"expected total from {calc}, but total says {_money(invoice.total)} "
-                           f"(off by {_money(invoice.total - expected_total)})", tool))
+                           f"(off by {_money(invoice.total - expected_total)})", tool,
+                           expected=expected_total, stated=invoice.total))
     return findings
 
 
@@ -120,7 +126,7 @@ def check_duplicate(db: Database, vendor: str | None, invoice_number: str | None
         prev = same_hash[-1]
         findings.append(_f("duplicate_invoice", "hard_fail",
                            f"identical invoice already processed ({prev['source_file']}, status {prev['status']})",
-                           tool))
+                           tool, previous_file=prev["source_file"], previous_status=prev["status"]))
     elif same_number:
         prev = same_number[-1]
         paid = round(sum(r["total"] or 0 for r in same_number if r["status"] == "paid"), 2)
@@ -148,15 +154,16 @@ def check_text_risks(text: str, hidden_chars_removed: int = 0) -> list[Finding]:
     if inj:
         findings.append(_f("prompt_injection", "warning",
                            f"document contains instruction-like text: {', '.join(repr(h) for h in inj)}",
-                           "scan_injection", requires_human=True))
+                           "scan_injection", requires_human=True, phrases=list(inj)))
     if hidden_chars_removed:
         findings.append(_f("hidden_characters", "warning",
                            f"{hidden_chars_removed} hidden/control characters were removed",
-                           "scan_injection", requires_human=bool(inj)))
+                           "scan_injection", requires_human=bool(inj), count=hidden_chars_removed))
     pres = scan_pressure(text)
     if pres:
         findings.append(_f("pressure_language", "warning",
-                           f"payment-pressure language: {', '.join(repr(h) for h in pres)}", "scan_injection"))
+                           f"payment-pressure language: {', '.join(repr(h) for h in pres)}", "scan_injection",
+                           phrases=list(pres)))
     return findings
 
 
@@ -178,25 +185,32 @@ def check_fields(invoice: Invoice) -> list[Finding]:
             continue
         if q < 0:
             findings.append(_f("negative_quantity", "hard_fail",
-                               f"line {i} ({li.item}) has negative quantity {q:g}", tool))
+                               f"line {i} ({li.item}) has negative quantity {q:g}", tool,
+                               line=i, item=li.item, quantity=q))
         elif q == 0:
-            findings.append(_f("zero_quantity", "warning", f"line {i} ({li.item}) has zero quantity", tool))
+            findings.append(_f("zero_quantity", "warning", f"line {i} ({li.item}) has zero quantity", tool,
+                               line=i, item=li.item, quantity=q))
         elif q > MAX_QUANTITY:
             findings.append(_f("absurd_quantity", "hard_fail",
-                               f"line {i} ({li.item}) quantity {q:g} exceeds sanity limit {MAX_QUANTITY}", tool))
+                               f"line {i} ({li.item}) quantity {q:g} exceeds sanity limit {MAX_QUANTITY}", tool,
+                               line=i, item=li.item, quantity=q))
         elif q != int(q):
             findings.append(_f("fractional_quantity", "warning",
-                               f"line {i} ({li.item}) has fractional quantity {q:g}", tool))
+                               f"line {i} ({li.item}) has fractional quantity {q:g}", tool,
+                               line=i, item=li.item, quantity=q))
         if li.unit_price is not None and li.unit_price < 0:
-            findings.append(_f("negative_price", "hard_fail", f"line {i} ({li.item}) has a negative price", tool))
+            findings.append(_f("negative_price", "hard_fail", f"line {i} ({li.item}) has a negative price", tool,
+                               line=i, item=li.item))
 
     if invoice.total is not None and invoice.total <= 0:
         findings.append(_f("non_positive_total", "hard_fail",
-                           f"total is {_money(invoice.total)}; nothing payable", tool))
+                           f"total is {_money(invoice.total)}; nothing payable", tool,
+                           total=invoice.total))
 
     # Dates: past due dates are NOT rejected (samples are dated early 2026).
     for issue in invoice.parse_issues:
-        findings.append(_f("unparseable_field", "warning", f"{issue} (not a real date; not guessed)", tool))
+        findings.append(_f("unparseable_field", "warning", f"{issue} (not a real date; not guessed)", tool,
+                           field=issue.split()[0].replace("_", " "), raw=issue.split(": ", 1)[-1].strip("'\"")))
     due_issue = any(i.startswith("due_date") for i in invoice.parse_issues)
     if invoice.due_date is None and not due_issue:
         findings.append(_f("missing_due_date", "warning", "due date is missing or not a real date", tool))
@@ -205,7 +219,7 @@ def check_fields(invoice: Invoice) -> list[Finding]:
     if invoice.due_date and invoice.invoice_date and invoice.due_date < invoice.invoice_date:
         findings.append(_f("due_before_invoice_date", "warning",
                            f"due date {invoice.due_date} is before invoice date {invoice.invoice_date}",
-                           tool, requires_human=True))
+                           tool, requires_human=True, due=str(invoice.due_date), invoice_date=str(invoice.invoice_date)))
 
     currency = (invoice.currency or "").upper()
     if not currency:
@@ -213,21 +227,23 @@ def check_fields(invoice: Invoice) -> list[Finding]:
     elif currency != "USD":
         findings.append(_f("foreign_currency", "warning",
                            f"invoice is in {currency}; payments are USD-only, needs FX review",
-                           tool, requires_human=True))
+                           tool, requires_human=True, currency=currency))
 
     if invoice.revision:
         findings.append(_f("revised_invoice", "warning",
                            f"invoice is marked as revision {invoice.revision!r}; confirm it supersedes the original",
-                           tool, requires_human=True))
+                           tool, requires_human=True, revision=invoice.revision))
     if invoice.ocr_repairs:
         findings.append(_f("ocr_repaired", "warning",
                            f"OCR errors were auto-corrected ({'; '.join(invoice.ocr_repairs)}); "
-                           "a person should confirm the figures", tool, requires_human=True))
+                           "a person should confirm the figures", tool, requires_human=True,
+                           repairs=list(invoice.ocr_repairs)))
 
     if invoice.total is not None and invoice.total > HIGH_VALUE_THRESHOLD:
         findings.append(_f("high_value", "info",
                            f"total {_money(invoice.total)} exceeds {_money(HIGH_VALUE_THRESHOLD)}; "
-                           "a second reviewer (the Critic) checks it; with no cautions it can still be paid", tool))
+                           "a second reviewer (the Critic) checks it; with no cautions it can still be paid", tool,
+                           total=invoice.total))
     return findings
 
 

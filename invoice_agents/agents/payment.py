@@ -5,6 +5,8 @@ and a code gate re-checks the invariants immediately before money moves.
 """
 from __future__ import annotations
 
+import json
+
 from ..models import Invoice
 from .base import Ctx, GraphState
 
@@ -92,6 +94,7 @@ def human_review(state: GraphState, ctx: Ctx) -> dict:
         total=inv.total if inv else None, currency=inv.currency if inv else None,
         source_file=(inv.source_file if inv else None) or state["file_path"].split("/")[-1],
         reasons=" | ".join(reasons), invoice_json=inv.model_dump_json() if inv else None,
+        findings_json=json.dumps([f.model_dump() for f in state.get("findings") or []]), ledger_id=row,
     )
     events = [ctx.log("supervisor", "queued_for_human_review", queue_id=qid, ledger_id=row, reasons=reasons)]
     return {"status": "needs_review", "done": True, "trace": events}
