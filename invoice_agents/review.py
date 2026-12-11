@@ -1,6 +1,8 @@
 """Human-in-the-loop actions on the review queue (used by the UI)."""
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from .agents.payment import mock_payment
 from .db import Database
 from .models import Invoice
@@ -10,35 +12,83 @@ class ReviewError(Exception):
     pass
 
 
-def approve_and_pay(db: Database, review_id: int, reviewer_note: str = "") -> dict:
-    """A person signs off: pay once (idempotent), record it, close the item."""
+@dataclass
+class AmountDue:
+    """What approving a held invoice would actually pay."""
+
+    amount: float            # amount that would be paid now (never more than what is still owed)
+    invoice_total: float
+    already_paid: float      # paid earlier for the same vendor + invoice number (e.g. the original of a revision)
+    currency: str
+
+    @property
+    def explanation(self) -> str:
+        cur = "" if self.currency == "USD" else f" {self.currency}"
+        if self.already_paid:
+            return (f"{self.amount:,.2f}{cur}: the difference between this invoice ({self.invoice_total:,.2f}) "
+                    f"and the {self.already_paid:,.2f} already paid for the original")
+        return f"{self.amount:,.2f}{cur}: the full invoice total"
+
+
+def _item(db: Database, review_id: int) -> dict:
     item = next((r for r in db.review_items(status=None) if r["id"] == review_id), None)
     if item is None:
         raise ReviewError(f"review item {review_id} not found")
+    return item
+
+
+def amount_due(db: Database, item: dict) -> AmountDue | None:
+    """Amount approval would pay, net of anything already paid for this vendor + invoice number."""
+    if not item.get("invoice_json"):
+        return None
+    inv = Invoice.model_validate_json(item["invoice_json"])
+    if inv.total is None:
+        return None
+    paid = 0.0
+    if inv.invoice_number and inv.vendor:
+        paid = round(sum(r["total"] or 0 for r in db.find_by_vendor_number(inv.vendor, inv.invoice_number)
+                         if r["status"] == "paid"), 2)
+    return AmountDue(amount=round(inv.total - paid, 2), invoice_total=inv.total, already_paid=paid,
+                     currency=(inv.currency or "USD").upper())
+
+
+def approve_and_pay(db: Database, review_id: int, reviewer_note: str = "") -> dict:
+    """A person signs off: pay only what is still owed, record it, close the item.
+
+    If the original of a revised invoice was already paid, only the difference
+    is paid. If nothing is left to pay, nothing is paid.
+    """
+    item = _item(db, review_id)
     if item["status"] != "open":
         raise ReviewError(f"review item {review_id} is already {item['status']}")
     if not item["invoice_json"]:
         raise ReviewError("no extracted invoice to pay; enter it manually")
     inv = Invoice.model_validate_json(item["invoice_json"])
-    if not inv.vendor or inv.total is None or inv.total <= 0:
+    due = amount_due(db, item)
+    if not inv.vendor or due is None or due.invoice_total <= 0:
         raise ReviewError("invoice has no payee or no positive amount")
-    if inv.invoice_number and db.is_paid(inv.vendor, inv.invoice_number):
-        raise ReviewError(f"{inv.invoice_number} is already paid; refusing to pay twice")
+    if due.amount <= 0:
+        raise ReviewError(f"{inv.invoice_number} is already paid in full "
+                          f"({due.already_paid:,.2f} paid); nothing left to pay")
 
-    result = mock_payment(inv.vendor, inv.total)
+    result = mock_payment(inv.vendor, due.amount)
     note = f"human approved: {reviewer_note}".strip(": ")
-    db.write_ledger(invoice_number=inv.invoice_number, vendor=inv.vendor, total=inv.total, status="paid",
+    if due.already_paid:
+        note += f" | paid difference {due.amount:,.2f} (total {due.invoice_total:,.2f}, already paid {due.already_paid:,.2f})"
+    db.write_ledger(invoice_number=inv.invoice_number, vendor=inv.vendor, total=due.amount, status="paid",
                     decision="approve", reasons=note, source_file=inv.source_file or "",
                     content_hash=inv.content_hash())
     db.resolve_review(review_id, "approved", note)
-    return result
+    return {**result, "amount": due.amount}
 
 
-def reject_item(db: Database, review_id: int, reviewer_note: str = "") -> None:
-    item = next((r for r in db.review_items(status=None) if r["id"] == review_id), None)
-    if item is None or item["status"] != "open":
+def reject_item(db: Database, review_id: int, reviewer_note: str) -> None:
+    item = _item(db, review_id)
+    if item["status"] != "open":
         raise ReviewError(f"review item {review_id} is not open")
-    note = f"human rejected: {reviewer_note}".strip(": ")
+    if not reviewer_note or not reviewer_note.strip():
+        raise ReviewError("a note is required to reject an invoice")
+    note = f"human rejected: {reviewer_note.strip()}"
     db.write_ledger(invoice_number=item["invoice_number"], vendor=item["vendor"], total=item["total"],
                     status="rejected", decision="reject", reasons=note, source_file=item["source_file"] or "")
     db.resolve_review(review_id, "rejected", note)

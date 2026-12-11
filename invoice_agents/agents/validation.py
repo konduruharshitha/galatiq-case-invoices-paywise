@@ -70,7 +70,7 @@ def _dispatch(name: str, args: dict, ctx: Ctx, state: GraphState):
         return [f.model_dump() for f in check_totals(inv)]
     if name == "check_duplicate":
         return [f.model_dump() for f in check_duplicate(ctx.db, args.get("vendor"), args.get("invoice_number"),
-                                                         inv.content_hash())]
+                                                         inv.content_hash(), inv.total)]
     if name == "scan_injection":
         return [f.model_dump() for f in check_text_risks(str(args.get("text", "")))]
     return {"error": f"unknown tool {name}"}

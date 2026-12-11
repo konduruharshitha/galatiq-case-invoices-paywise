@@ -26,6 +26,7 @@ class Finding(BaseModel):
     message: str
     tool: str
     requires_human: bool = False
+    details: dict = Field(default_factory=dict, description="Structured values behind the message, for plain-language display")
 
 
 class LineItem(BaseModel):

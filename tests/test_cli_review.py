@@ -6,7 +6,7 @@ import pytest
 
 from invoice_agents.db import Database
 from invoice_agents.graph import process_invoice
-from invoice_agents.review import ReviewError, approve_and_pay, reject_item
+from invoice_agents.review import ReviewError, amount_due, approve_and_pay, reject_item
 from tests.conftest import INVOICE_DIR, ROOT
 
 
@@ -54,13 +54,49 @@ def test_review_approve_pays_once(capsys):
         approve_and_pay(db, item["id"])  # already resolved
 
 
-def test_review_refuses_double_payment():
+def test_revision_explains_difference_and_pays_only_the_difference(capsys):
     db = Database.fresh()
-    process_invoice(INVOICE_DIR / "invoice_1004.json", db=db, llm=None, log_dir=None)      # paid
-    process_invoice(INVOICE_DIR / "invoice_1004_revised.json", db=db, llm=None, log_dir=None)  # queued
+    process_invoice(INVOICE_DIR / "invoice_1004.json", db=db, llm=None, log_dir=None)          # pays 1,890
+    rev = process_invoice(INVOICE_DIR / "invoice_1004_revised.json", db=db, llm=None, log_dir=None)
+    assert rev.outcome == "human_review"
+    dup = next(f for f in rev.findings if f.code == "revised_duplicate")
+    assert dup.message == ("The original INV-1004 was already paid $1,890.00; this revision totals "
+                           "$5,940.00, so the difference is $4,050.00")
+    assert dup.details["difference"] == 4050.0
+
     item = db.review_items()[0]
-    with pytest.raises(ReviewError, match="already paid"):
-        approve_and_pay(db, item["id"])
+    due = amount_due(db, item)
+    assert (due.amount, due.already_paid, due.invoice_total) == (4050.0, 1890.0, 5940.0)
+    capsys.readouterr()
+    result = approve_and_pay(db, item["id"], "PO amendment confirmed")
+    assert result["amount"] == 4050.0
+    assert "Paid 4050.0 to Precision Parts Ltd." in capsys.readouterr().out
+    paid = [r["total"] for r in db.ledger_rows("paid")]
+    assert paid == [1890.0, 4050.0] and sum(paid) == 5940.0  # never the full 5,940 on top of 1,890
+
+    # A second review item for the same revision can never pay again.
+    db.enqueue_review(invoice_number="INV-1004", vendor="Precision Parts Ltd.", total=5940.0, currency="USD",
+                      source_file="invoice_1004_revised.json", reasons="again",
+                      invoice_json=rev.invoice.model_dump_json())
+    again = db.review_items()[0]
+    assert amount_due(db, again).amount == 0
+    with pytest.raises(ReviewError, match="nothing left to pay"):
+        approve_and_pay(db, again["id"])
+    assert sum(r["total"] for r in db.ledger_rows("paid")) == 5940.0
+
+
+def test_revision_alone_explains_without_ledger():
+    # With an empty ledger (eval mode) the revision is still held, for its revision marker.
+    r = process_invoice(INVOICE_DIR / "invoice_1004_revised.json", llm=None, log_dir=None)
+    assert r.outcome == "human_review"
+    assert {f.code for f in r.findings} >= {"revised_invoice"}
+
+
+def test_reject_requires_a_note():
+    db = Database.fresh()
+    process_invoice(INVOICE_DIR / "invoice_1014.xml", db=db, llm=None, log_dir=None)
+    with pytest.raises(ReviewError, match="note is required"):
+        reject_item(db, db.review_items()[0]["id"], "  ")
 
 
 def test_review_reject():

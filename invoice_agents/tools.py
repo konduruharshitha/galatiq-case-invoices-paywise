@@ -15,8 +15,9 @@ from .guardrails import scan_injection, scan_pressure
 from .models import Finding, Invoice
 
 
-def _f(code, severity, message, tool, requires_human=False) -> Finding:
-    return Finding(code=code, severity=severity, message=message, tool=tool, requires_human=requires_human)
+def _f(code, severity, message, tool, requires_human=False, **details) -> Finding:
+    return Finding(code=code, severity=severity, message=message, tool=tool, requires_human=requires_human,
+                   details=details)
 
 
 def _money(x: float) -> str:
@@ -109,7 +110,7 @@ def check_totals(invoice: Invoice) -> list[Finding]:
 
 # --- check_duplicate ---------------------------------------------------------------
 def check_duplicate(db: Database, vendor: str | None, invoice_number: str | None,
-                    content_hash: str) -> list[Finding]:
+                    content_hash: str, total: float | None = None) -> list[Finding]:
     """Exact re-submission -> hard fail. Same number with different content -> human review."""
     tool = "check_duplicate"
     findings: list[Finding] = []
@@ -122,10 +123,20 @@ def check_duplicate(db: Database, vendor: str | None, invoice_number: str | None
                            tool))
     elif same_number:
         prev = same_number[-1]
-        findings.append(_f("revised_duplicate", "warning",
-                           f"{invoice_number} from {vendor} was already processed ({prev['source_file']}, "
-                           f"status {prev['status']}) with different content; confirm which version is valid",
-                           tool, requires_human=True))
+        paid = round(sum(r["total"] or 0 for r in same_number if r["status"] == "paid"), 2)
+        if paid and total is not None:
+            diff = round(total - paid, 2)
+            findings.append(_f("revised_duplicate", "warning",
+                               f"The original {invoice_number} was already paid {_money(paid)}; this revision "
+                               f"totals {_money(total)}, so the difference is {_money(diff)}",
+                               tool, requires_human=True, original_paid=paid, revised_total=total,
+                               difference=diff, previous_file=prev["source_file"]))
+        else:
+            findings.append(_f("revised_duplicate", "warning",
+                               f"{invoice_number} from {vendor} was already processed ({prev['source_file']}, "
+                               f"status {prev['status']}) with different content; confirm which version is valid",
+                               tool, requires_human=True, previous_file=prev["source_file"],
+                               previous_status=prev["status"]))
     return findings
 
 
@@ -228,7 +239,7 @@ def run_mandatory_checks(db: Database, invoice: Invoice, text: str,
                          hidden_chars_removed: int = 0) -> list[Finding]:
     """Run every deterministic check. Not optional, not model-controlled."""
     return [
-        *check_duplicate(db, invoice.vendor, invoice.invoice_number, invoice.content_hash()),
+        *check_duplicate(db, invoice.vendor, invoice.invoice_number, invoice.content_hash(), invoice.total),
         *check_fields(invoice),
         *check_inventory(db, invoice),
         *check_totals(invoice),
