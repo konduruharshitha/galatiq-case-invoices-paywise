@@ -5,7 +5,7 @@ import pytest
 
 from invoice_agents.db import Database
 from invoice_agents.graph import process_invoice
-from tests.conftest import INVOICE_DIR
+from tests.conftest import INVOICE_DIR, ROOT
 from tests.fakes import OracleLLM
 
 EXPECTED = json.loads((INVOICE_DIR.parent / "expected_outcomes.json").read_text())
@@ -133,6 +133,16 @@ def test_model_cannot_loosen_a_rejection():
 
 
 def test_model_cannot_reject_on_its_own():
-    # A model-only "reject" on a clean invoice is capped to human review.
-    r = run("invoice_1001.txt", llm=OracleLLM(approve_decision="reject"))
+    # A model-only "reject" is capped to human review (1010 has a caution, so a hold is allowed).
+    r = run("invoice_1010.txt", llm=OracleLLM(approve_decision="reject"))
     assert r.outcome == "human_review"
+
+
+def test_approver_hold_on_a_zero_caution_invoice_is_dropped():
+    # Live Grok held clean 2001 ($12,500) for its size alone. No caution means no grounded hold.
+    for name in ("invoice_1001.txt", "custom:invoice_2001.txt"):
+        path = (ROOT / "data" / "custom_invoices" / name.split(":")[1]) if name.startswith("custom:") else name
+        r = run(path, llm=OracleLLM(approve_decision="human_review"))
+        assert r.outcome == "pay", name
+        assert any(e["event"] == "ungrounded_hold_discarded" for e in r.trace)
+        assert r.critic_rounds  # the second reviewer still ran

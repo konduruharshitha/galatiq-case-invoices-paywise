@@ -13,6 +13,7 @@ routing decisions are deterministic and logged.
 """
 from __future__ import annotations
 
+import time
 import uuid
 from dataclasses import dataclass, field
 from functools import partial
@@ -117,6 +118,7 @@ class ProcessResult:
     ingest_attempts: int = 0
     trace: list[dict] = field(default_factory=list)
     run_id: str = ""
+    run_summary: dict = field(default_factory=dict)
 
     @property
     def outcome(self) -> str:
@@ -132,6 +134,7 @@ class ProcessResult:
             "validation_summary": self.validation_summary,
             "approval": self.draft, "critic_rounds": self.critic_rounds,
             "payment": self.payment, "ingest_attempts": self.ingest_attempts,
+            "run_summary": self.run_summary,
         }
 
 
@@ -141,6 +144,22 @@ def open_persistent_db(path: Path | None = None) -> Database:
     if not db.all_items():
         db.seed_inventory()
     return db
+
+
+class CountingLLM:
+    """Wraps a model client to count calls for the run summary."""
+
+    def __init__(self, inner: LLM):
+        self.inner = inner
+        self.name = getattr(inner, "name", "llm")
+        self.calls = 0
+
+    def chat(self, messages, tools=None, json_schema=None):
+        self.calls += 1
+        return self.inner.chat(messages, tools=tools, json_schema=json_schema)
+
+
+FALLBACK_EVENTS = ("llm_unavailable", "llm_output_invalid", "llm_error_on_revise")
 
 
 def process_invoice(path: str | Path, db: Database | None = None, llm: LLM | None | str = "auto",
@@ -159,7 +178,9 @@ def process_invoice(path: str | Path, db: Database | None = None, llm: LLM | Non
     db = db or Database.fresh()
     run_id = uuid.uuid4().hex[:8]
     logger = RunLogger(Path(log_dir) if log_dir else None, run_id, secrets=(settings.api_key or "",), echo=echo)
-    ctx = Ctx(db=db, logger=logger, llm=llm)
+    counter = CountingLLM(llm) if llm is not None else None
+    ctx = Ctx(db=db, logger=logger, llm=counter)
+    started = time.perf_counter()
     ctx.log("supervisor", "start", file=Path(path).name, mode=ctx.mode(),
             model=settings.model if llm is not None and settings.online else None)
 
@@ -182,7 +203,16 @@ def process_invoice(path: str | Path, db: Database | None = None, llm: LLM | Non
         trace=final.get("trace") or [],
         run_id=run_id,
     )
+    fallbacks = [f"{e['agent']}:{e['event']}" for e in result.trace if e["event"] in FALLBACK_EVENTS]
+    result.run_summary = {
+        "run_id": run_id, "file": result.file, "outcome": result.outcome, "mode": result.mode,
+        "duration_ms": round((time.perf_counter() - started) * 1000),
+        "model_calls": counter.calls if counter else 0,
+        "fallbacks": fallbacks, "ingest_attempts": result.ingest_attempts,
+        "critic_rounds": len(result.critic_rounds),
+    }
     ctx.log("supervisor", "finish", status=result.status, decision=result.decision, mode=result.mode)
+    ctx.log("supervisor", "run_summary", **result.run_summary)
     if own_db:
         db.close()
     return result

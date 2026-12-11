@@ -227,8 +227,28 @@ def check_fields(invoice: Invoice) -> list[Finding]:
     if invoice.total is not None and invoice.total > HIGH_VALUE_THRESHOLD:
         findings.append(_f("high_value", "info",
                            f"total {_money(invoice.total)} exceeds {_money(HIGH_VALUE_THRESHOLD)}; "
-                           "critic review mandatory, any warning goes to a human", tool))
+                           "a second reviewer (the Critic) checks it; with no cautions it can still be paid", tool))
     return findings
+
+
+# --- vendor_history (Critic-only lookup) -------------------------------------------
+def vendor_history(db: Database, vendor: str | None) -> dict:
+    """What the payment ledger knows about this vendor. Only the Critic gets this tool."""
+    rows = [r for r in db.ledger_rows() if vendor and (r["vendor"] or "").lower() == vendor.lower()]
+    by_status: dict[str, int] = defaultdict(int)
+    for r in rows:
+        by_status[r["status"]] += 1
+    return {
+        "vendor": vendor,
+        "invoices_on_record": len(rows),
+        "paid": by_status.get("paid", 0),
+        "rejected": by_status.get("rejected", 0),
+        "pending_review": by_status.get("pending_review", 0),
+        "total_paid": round(sum(r["total"] or 0 for r in rows if r["status"] == "paid"), 2),
+        "recent": [{"invoice_number": r["invoice_number"], "status": r["status"], "total": r["total"],
+                    "reasons": (r["reasons"] or "")[:160]} for r in rows[-5:]],
+        "note": "An empty history is normal in this prototype (fresh ledgers) and is not by itself a risk.",
+    }
 
 
 # --- the mandatory set --------------------------------------------------------------

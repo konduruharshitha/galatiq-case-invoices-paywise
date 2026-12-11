@@ -27,8 +27,11 @@ class OracleLLM:
 
     name = "oracle"
 
-    def __init__(self, approve_decision=None, critic_decision=None, bad_ingest_first=0):
+    def __init__(self, approve_decision=None, critic_decision=None, bad_ingest_first=0,
+                 critic_grounds="lookup", critic_ref="vendor_history"):
         self.calls: list[str] = []
+        self.critic_grounds = critic_grounds          # evidence type the critic cites for objections
+        self.critic_ref = critic_ref
         self.approve_decision = approve_decision      # force the approver's proposal
         self.critic_decision = critic_decision        # force the critic's proposal
         self.bad_ingest_first = bad_ingest_first      # malformed outputs before a good one
@@ -62,11 +65,17 @@ class OracleLLM:
             return {"content": json.dumps({"decision": self.approve_decision or policy,
                                            "reasoning": "Per policy."}), "tool_calls": []}
         if role == "critic":
+            if tools and not any(m["role"] == "tool" for m in messages):
+                return {"content": None, "tool_calls": [
+                    {"id": "c1", "name": "vendor_history", "arguments": json.dumps({"vendor": "x"})}]}
+            if tools:
+                return {"content": "looked it up", "tool_calls": []}
             draft = json.loads(messages[1]["content"])["draft_decision"]
             decision = self.critic_decision or draft
+            objections = [] if decision == draft else [
+                {"claim": "model objection", "grounds": self.critic_grounds, "ref": self.critic_ref}]
             return {"content": json.dumps({"agree": decision == draft, "decision": decision,
-                                           "objections": [] if decision == draft else ["model objection"]}),
-                    "tool_calls": []}
+                                           "objections": objections}), "tool_calls": []}
         raise AssertionError(f"unexpected prompt for role {role}")
 
 
