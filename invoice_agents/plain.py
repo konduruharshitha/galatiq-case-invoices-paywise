@@ -426,10 +426,10 @@ SAMPLE_DESCRIPTIONS: dict[str, str] = {
     "invoice_1009.json": "No supplier name and a negative quantity",
     "invoice_1010.txt": "Rush order at a higher price",
     "invoice_1011.pdf": "Clean order (PDF)",
-    "invoice_1011.txt": "Same clean order as text",
+    "invoice_1011.txt": "Clean order (text)",
     "invoice_1012.pdf": "Scanned invoice with smudged numbers (PDF)",
     "invoice_1012.txt": "Scanned invoice with smudged numbers (text)",
-    "invoice_1013.json": "Bulk order with repeated items",
+    "invoice_1013.json": "Bulk order with repeated items (JSON)",
     "invoice_1013.pdf": "Bulk order with repeated items (PDF)",
     "invoice_1014.xml": "Billed in euros",
     "invoice_1015.csv": "Clean order with three items",
@@ -444,3 +444,9 @@ SAMPLE_DESCRIPTIONS: dict[str, str] = {
 
 def describe(filename: str) -> str:
     return SAMPLE_DESCRIPTIONS.get(filename, filename)
+
+
+def sample_label(filename: str) -> str:
+    """Dropdown label: invoice number, then the plain description, e.g. '1002 · Orders more than we have in stock'."""
+    m = re.search(r"(\d{3,})", filename)
+    return f"{m.group(1)} · {describe(filename)}" if m else describe(filename)

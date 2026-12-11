@@ -20,7 +20,7 @@ from invoice_agents.db import Database
 from invoice_agents.graph import ProcessResult, open_persistent_db, process_invoice
 from invoice_agents.models import Finding
 from invoice_agents.plain import (
-    OUTCOME_LABEL, describe, hold_explanation, money, outcome_sentence, plain_finding, preview, timeline,
+    OUTCOME_LABEL, hold_explanation, sample_label, money, outcome_sentence, plain_finding, preview, timeline,
 )
 from invoice_agents.review import ReviewError, amount_due, approve_and_pay, reject_item
 
@@ -101,7 +101,7 @@ def samples() -> dict[str, Path]:
     for folder in SAMPLE_DIRS:
         for p in sorted(folder.iterdir()):
             if p.is_file() and not p.name.startswith("."):
-                label = describe(p.name)
+                label = sample_label(p.name)
                 out[label if label not in out else f"{label} ({p.name})"] = p
     return out
 

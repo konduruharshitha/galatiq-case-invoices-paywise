@@ -172,7 +172,7 @@ def test_try_sample_button_opens_process_page(app):
 
 def test_check_an_invoice_shows_plain_result(app):
     app.sidebar.radio[0].set_value("Process an invoice").run()
-    app.selectbox[0].set_value("Orders more than we have in stock").run()
+    app.selectbox[0].set_value("1002 · Orders more than we have in stock").run()
     next(b for b in app.button if b.label == "Check this invoice").click().run()
     assert not app.exception
     text = visible_text(app)
@@ -189,7 +189,7 @@ def test_check_an_invoice_shows_plain_result(app):
 
 def test_needs_a_person_shows_difference_and_requires_note(app):
     app.sidebar.radio[0].set_value("Process an invoice").run()
-    for label in ("Clean order (JSON)", "Revised version of an earlier invoice"):
+    for label in ("1004 · Clean order (JSON)", "1004 · Revised version of an earlier invoice"):
         app.selectbox[0].set_value(label).run()
         next(b for b in app.button if b.label == "Check this invoice").click().run()
     app.sidebar.radio[0].set_value("Needs a person").run()
@@ -313,3 +313,12 @@ def test_run_all_samples_is_offline_by_default(app):
     assert not app.exception
     assert app.session_state["results"] and len(app.session_state["results"]) == len(SAMPLES)
     assert all(r["status"] in OUTCOME_LABEL for r in app.session_state["results"])
+
+
+def test_sample_labels_are_numbered_and_unique():
+    from invoice_agents.plain import sample_label
+    labels = [sample_label(p.name) for p in SAMPLES]
+    assert len(set(labels)) == len(labels)
+    assert all(re.fullmatch(r"\d{4} · \S.*", l) for l in labels), labels
+    assert "1002 · Orders more than we have in stock" in labels
+    assert {"1011 · Clean order (PDF)", "1011 · Clean order (text)"} <= set(labels)
