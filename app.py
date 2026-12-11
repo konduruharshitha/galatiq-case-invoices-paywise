@@ -119,7 +119,7 @@ def record(r: ProcessResult, label: str) -> None:
     })
 
 
-def run_invoice(path: Path, label: str, live: bool = True) -> ProcessResult:
+def run_invoice(path: Path, label: str, live: bool = True, use_grok: bool | None = None) -> ProcessResult:
     """Run the agents; show each step as the real graph events arrive."""
     remember = ss.ledger_mode == REMEMBER
     box = st.status("Checking the invoice…", expanded=True) if live else None
@@ -153,7 +153,8 @@ def run_invoice(path: Path, label: str, live: bool = True) -> ProcessResult:
 
     run_db = db if remember else Database.fresh()
     with contextlib.redirect_stdout(io.StringIO()):
-        result = process_invoice(path, db=run_db, llm="auto" if (ss.use_grok and settings.online) else None,
+        grok = ss.use_grok if use_grok is None else use_grok
+        result = process_invoice(path, db=run_db, llm="auto" if (grok and settings.online) else None,
                                  echo=echo)
     if not remember:
         db.absorb(run_db)   # keep history and held invoices visible, without changing this check's result
@@ -376,20 +377,23 @@ def page_results() -> None:
     back_home()
     st.title("All results")
     c1, c2 = st.columns([1, 3])
+    batch_grok = c2.checkbox("Use Grok (takes several minutes)", value=False, key="batch_grok",
+                             disabled=not settings.online,
+                             help="Off: fast offline checks (under a second). On: the live model checks each invoice."
+                             if settings.online else "Needs an API key in .env.")
     if c1.button("Run all samples", type="primary", key="run_all"):
         files = list(samples().items())
         bar = st.progress(0.0, text="Checking invoices…")
         prev_mode, ss.ledger_mode = ss.ledger_mode, FRESH   # each sample checked as if seen for the first time
         try:
             for i, (label, path) in enumerate(files, 1):
-                run_invoice(path, label, live=False)
+                run_invoice(path, label, live=False, use_grok=batch_grok and settings.online)
                 bar.progress(i / len(files), text=f"Checked {i} of {len(files)}")
         finally:
             ss.ledger_mode = prev_mode
         st.rerun()  # refresh the sidebar's waiting count
     c2.caption("Each sample is checked on its own, as if we'd never seen it before. "
-               "Held invoices go to Needs a person."
-               + (" Grok is on, so this takes several minutes." if ss.use_grok and settings.online else ""))
+               "Held invoices go to Needs a person.")
 
     res = ss.results
     paid = [r for r in res if r["status"] == "paid"]

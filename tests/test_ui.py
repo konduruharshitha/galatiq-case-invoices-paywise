@@ -303,3 +303,13 @@ def test_payment_history_table_is_plain_and_truncated(app):
         assert len(note) <= NOTE_PREVIEW and not RAW.search(note), note
     assert any(n.endswith("…") for n in history["Note"])  # 1007's note is long
     assert "Payment history: full notes" in [x.label for x in app.expander]
+
+
+def test_run_all_samples_is_offline_by_default(app):
+    app.sidebar.radio[0].set_value("All results").run()
+    box = next(c for c in app.checkbox if c.label == "Use Grok (takes several minutes)")
+    assert box.value is False
+    next(b for b in app.button if b.label == "Run all samples").click().run()
+    assert not app.exception
+    assert app.session_state["results"] and len(app.session_state["results"]) == len(SAMPLES)
+    assert all(r["status"] in OUTCOME_LABEL for r in app.session_state["results"])
