@@ -35,28 +35,6 @@ This is a prototype tested on 20 sample invoices plus 5 of my own. It is **not a
 
 Five agents pass one shared record along. A **supervisor** (plain code) decides who goes next and logs why. The **Approver plays Acme's VP of Finance**. The **Critic is a second reviewer** who looks for reasons the VP was too lenient.
 
-### Architecture Diagram
-
-```mermaid
-flowchart TD
-    U["User<br/>web app or command line"] --> S["Supervisor<br/>(plain code, routes every step)"]
-    S <--> R["Reader"]
-    S <--> A["Auditor"]
-    S <--> P["Approver"]
-    S <--> C["Critic"]
-    S <--> Q["Cashier"]
-    S --- ST[("Shared state<br/>one record passed along")]
-    A --- DB[("SQLite<br/>inventory + ledger")]
-    C --- DB
-    Q --- DB
-    R -.-> G["Grok (xAI API)"]
-    P -.-> G
-    C -.-> G
-    Q --> PAY["Mock payment API"]
-    S --> LOG[("Run logs<br/>run_id + run summary")]
-```
-
-Dotted lines show where the AI is used. Everything else is plain code.
 
 ### Agent Roles and Responsibilities
 
@@ -68,7 +46,7 @@ Dotted lines show where the AI is used. Everything else is plain code.
 | **4. Critic** | Challenges the Approver | Arguing the decision is too lenient, using a vendor-history lookup | Fraud rules when offline; drops objections that cite no evidence |
 | **5. Cashier** | Pays approved invoices | Nothing | A final safety check, the mock payment and the ledger |
 
-### Agent Workflow
+### Architecture Diagram and Workflow
 
 ```mermaid
 flowchart TD
@@ -360,12 +338,11 @@ python scripts/run_evals.py         # scorecard against expected outcomes
 
 No API key or internet is needed to run the tests.
 
-## Limitations
+## Current Limitations
 
 - **Text-based files only.** Photos, screenshots and scanned PDFs are not read. PDFs need a text layer.
 - **Prototype scale.** SQLite, one invoice at a time, no login on the web app, mock payments only.
 - **Catalog prices, not purchase orders.** There is no PO or goods-received matching.
-- **No vendor records.** A look-alike vendor name or changed bank details cannot be detected.
 - **USD only.** Foreign currency goes to a person. There is no exchange-rate lookup.
 - **The rule-based reader fits the sample layouts.** New layouts rely on the AI reader.
 - **AI answers vary between runs,** and results were checked on only 25 invoices.
@@ -373,7 +350,7 @@ No API key or internet is needed to run the tests.
 - **Stock is not reduced after a payment.** Each invoice is checked against the starting stock (WidgetA 15, WidgetB 10, GadgetX 5, FakeItem 0), summed across all lines of the invoice.
 - **Assumed rules:** no currency means USD, past due dates are fine, `1002` and `INV-1002` are the same invoice, and missing fields stay empty rather than guessed.
 
-## Future Improvements
+## Future Scope and Improvement
 
 1. **Image invoices.** Accept photos, screenshots and scanned PDFs (PNG, JPG) and read them with a vision-language model (VLM). The extracted record would go through the same Auditor, Approver, Critic and Cashier, so the safety rules stay the same. A check that the extracted numbers really appear in the image would guard against misreads.
 2. Vendor records and bank-detail checks (the biggest real-world fraud gap).
@@ -384,15 +361,3 @@ No API key or internet is needed to run the tests.
 7. A larger labelled invoice set to tune the thresholds and measure the AI reader properly.
 8. Track token usage and cost per invoice.
 
-## Design Decisions
-
-- **Orchestration.** A LangGraph `StateGraph` with a plain-code supervisor. Every agent returns to the supervisor, which routes on typed state and logs a reason for each move.
-- **Mandatory checks can't be skipped.** The Auditor runs all checks in code first. The model gets the same tools for extra investigation but never decides whether a check runs.
-- **Tighten-only.** Model proposals pass through a clamp: approve to human review is allowed, nothing loosens, and a model-only reject becomes human review.
-- **Grounded objections.** Critic objections carry their evidence, checked in code. On an invoice with no warning, only evidence from the Critic's own vendor-history lookup can hold it.
-- **Self-correction.** The Reader checks its own extraction (format, and whether the lines add up) and retries up to 2 times with the specific error.
-- **Payment safety.** The Cashier re-checks everything just before paying. Approving from the review queue pays only what is still owed.
-- **Duplicates.** Matched by vendor and invoice number, and by a content hash, so the same invoice as PDF and TXT is caught.
-- **Ledger isolation.** `--all` and the eval script use a fresh ledger per invoice so results don't depend on order. `--shared-ledger` shows duplicate detection.
-- **Observability.** Every log line has a `run_id`, and each invoice ends with a run summary: duration, mode, model calls, fallbacks, Reader attempts and Critic rounds.
-- **Grok through the OpenAI SDK.** The key and model come from `.env`, and no model name is hard-coded.
