@@ -162,8 +162,8 @@ docs/screenshots/       screenshots used in this README
 ### Installation
 
 ```bash
-git clone https://github.com/konduruharshitha/galatiq-case-invoices.git
-cd galatiq-case-invoices
+git clone https://github.com/konduruharshitha/galatiq-case-invoices-paywise.git
+cd galatiq-case-invoices-paywise
 python3.11 -m venv .venv
 source .venv/bin/activate          # on Windows: .venv\Scripts\activate
 pip install -r requirements.txt
