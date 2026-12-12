@@ -12,11 +12,10 @@ Built for the Galatiq Forward Deployed Engineer take-home. The original brief is
 
 **The core idea:** *the AI reads and questions; plain code checks and pays.* Math, stock, duplicate and payment checks are plain Python. The AI (Grok) is used only where judgment helps, and it can only make a decision **stricter**, never looser.
 
-| Acme's stated pain | What Paywise does | How it was measured here |
-|---|---|---|
-| **30% error rate** | Stock, prices, totals and duplicates are checked by code on every invoice; anything uncertain goes to a person | 0 wrong payments, offline and with Grok, on 25 invoices |
-| **5-day delays** | Reading, checking, approval and payment run in one pass; only uncertain invoices wait for a person, with the reason written out | 20 invoices in 0.1 s offline; about 12 min with live Grok; 35% paid with no person involved |
-| **$2M a year lost** | Removes retyping and email chains for clean invoices | Not measured. Savings depend on Acme's real volumes |
+**What Paywise does about it**
+
+- **Errors:** stock, prices, totals and duplicates are checked by code on every invoice, and anything uncertain goes to a person. On 25 invoices there were 0 wrong payments, offline and with Grok. That is measured against my own expected outcomes.
+- **Delays:** reading, checking, approval and payment run in one pass, and only uncertain invoices wait for a person. Processing 20 invoices took 0.1 s offline and about 12 minutes with live Grok. 35% were paid with no person involved.
 
 This is a prototype tested on 20 sample invoices plus 5 of my own. It is **not a claim of savings**.
 
