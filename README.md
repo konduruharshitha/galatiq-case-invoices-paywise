@@ -1,6 +1,6 @@
 # Paywise
 
-*Your invoice desk, on autopilot.*
+*Invoices made effortless.*
 
 ## Overview
 
